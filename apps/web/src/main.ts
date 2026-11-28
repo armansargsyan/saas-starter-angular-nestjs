@@ -6,8 +6,17 @@ import {
   provideFirebaseOptions,
 } from './app/core/firebase-options';
 
-loadFirebaseOptions()
-  .then((firebaseOptions) =>
+// The CSP forbids eval. Zod would probe for it (`new Function`) to compile
+// faster validators; the probe is caught, but the browser still reports a
+// violation on every page load. jitless skips the probe. Zod is loaded
+// lazily (it isn't in the initial bundle), in parallel with the config, and
+// nothing parses with it before bootstrap.
+const zodJitless = import('zod/v4/core').then(({ config }) =>
+  config({ jitless: true }),
+);
+
+Promise.all([loadFirebaseOptions(), zodJitless])
+  .then(([firebaseOptions]) =>
     bootstrapApplication(App, {
       ...appConfig,
       providers: [

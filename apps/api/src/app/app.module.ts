@@ -4,6 +4,7 @@ import { AdminModule } from '../admin/admin.module';
 import { AuthModule } from '../auth/auth.module';
 import { BillingModule } from '../billing/billing.module';
 import { AppConfigModule } from '../config/app-config.module';
+import { CspModule } from '../csp/csp.module';
 import { DemoModule } from '../demo/demo.module';
 import { FirebaseModule } from '../firebase/firebase.module';
 import { HealthModule } from '../health/health.module';
@@ -24,6 +25,7 @@ import { UsageModule } from '../usage/usage.module';
     AdminModule,
     AccountModule,
     DemoModule,
+    CspModule,
   ],
 })
 export class AppModule {}

@@ -42,6 +42,7 @@
             }
           ],
           "outputHashing": "all",
+          "security": { "autoCsp": true },
           "assets": [
             {
               "glob": "**/*",

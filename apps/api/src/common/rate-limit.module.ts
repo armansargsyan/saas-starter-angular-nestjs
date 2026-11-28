@@ -14,6 +14,8 @@ export const RATE_LIMITS = {
   account: { ttl: 60_000, limit: 10 },
   /** Demo sign-ins (public: per IP). */
   demo: { ttl: 60_000, limit: 10 },
+  /** CSP violation reports from browsers (public: per IP). */
+  cspReport: { ttl: 60_000, limit: 30 },
 } as const;
 export type RateLimitName = keyof typeof RATE_LIMITS;
 
