@@ -215,11 +215,24 @@ export function subscriptionIdOf(event: Stripe.Event): string | null {
   }
 }
 
+function endOf(
+  periodEnd: number | undefined,
+  cancelAt: number | null,
+): Date | null {
+  const ends = [periodEnd, cancelAt].filter(
+    (t): t is number => typeof t === 'number' && t > 0,
+  );
+  return ends.length ? new Date(Math.min(...ends) * 1000) : null;
+}
+
 export function toProviderSubscription(
   sub: Stripe.Subscription,
 ): ProviderSubscription {
   const item = sub.items.data[0];
   const price = item?.price;
+  const periodEnd = item?.current_period_end;
+  const endsThisPeriod =
+    sub.cancel_at != null && (periodEnd == null || sub.cancel_at <= periodEnd);
   const status = (PLAN_STATUSES as readonly string[]).includes(sub.status)
     ? (sub.status as PlanStatus)
     : 'incomplete';
@@ -229,11 +242,13 @@ export function toProviderSubscription(
     status,
     priceId: price?.id ?? null,
     workspaceId: sub.metadata?.['workspaceId'] || null,
-    // Since API 2025-03-31 the period lives on the subscription item.
-    currentPeriodEnd: item?.current_period_end
-      ? new Date(item.current_period_end * 1000)
-      : null,
-    cancelAtPeriodEnd: sub.cancel_at_period_end,
+    // Since API 2025-03-31 the period lives on the subscription item. A
+    // cancellation scheduled within this period is when access ends.
+    currentPeriodEnd: endOf(periodEnd, endsThisPeriod ? sub.cancel_at : null),
+    // "Won't renew". The customer portal schedules a cancellation with
+    // `cancel_at` (the period end) and leaves `cancel_at_period_end` false.
+    // A `cancel_at` after this period (a fixed term) still renews until then.
+    cancelAtPeriodEnd: sub.cancel_at_period_end || endsThisPeriod,
     amount:
       price?.unit_amount != null
         ? price.unit_amount * (item.quantity ?? 1)

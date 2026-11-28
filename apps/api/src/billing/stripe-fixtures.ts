@@ -10,6 +10,7 @@ export function stripeSubscription(
     workspaceId: string | null;
     periodEnd: number;
     cancelAtPeriodEnd: boolean;
+    cancelAt: number | null;
     unitAmount: number | null;
     quantity: number;
   }> = {},
@@ -22,6 +23,7 @@ export function stripeSubscription(
     workspaceId: 'alice' as string | null,
     periodEnd: 1_790_000_000,
     cancelAtPeriodEnd: false,
+    cancelAt: null as number | null,
     unitAmount: 900 as number | null,
     quantity: 1,
     ...overrides,
@@ -32,6 +34,7 @@ export function stripeSubscription(
     customer: o.customer,
     status: o.status,
     cancel_at_period_end: o.cancelAtPeriodEnd,
+    cancel_at: o.cancelAt,
     metadata: o.workspaceId ? { workspaceId: o.workspaceId } : {},
     items: {
       object: 'list',

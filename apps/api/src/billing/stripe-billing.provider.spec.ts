@@ -62,6 +62,56 @@ describe('toProviderSubscription', () => {
     );
   });
 
+  it('treats a cancellation scheduled with cancel_at (customer portal) as not renewing', () => {
+    // What the portal sends since newer API versions: cancel_at at the
+    // period end, cancel_at_period_end false.
+    const sub = toProviderSubscription(
+      stripeSubscription({ cancelAt: 1_790_000_000 }),
+    );
+    expect(sub).toMatchObject({
+      cancelAtPeriodEnd: true,
+      currentPeriodEnd: new Date(1_790_000_000 * 1000),
+    });
+  });
+
+  // cancelAtPeriodEnd means "won't renew"; the date says when access ends.
+  it('ends at a cancel_at that comes before the period end', () => {
+    const sub = toProviderSubscription(
+      stripeSubscription({ cancelAt: 1_780_000_000 }),
+    );
+    expect(sub).toMatchObject({
+      cancelAtPeriodEnd: true,
+      currentPeriodEnd: new Date(1_780_000_000 * 1000),
+    });
+  });
+
+  it('renews as usual when cancel_at is after this period (a fixed term)', () => {
+    const sub = toProviderSubscription(
+      stripeSubscription({ cancelAt: 1_820_000_000 }),
+    );
+    expect(sub).toMatchObject({
+      cancelAtPeriodEnd: false,
+      currentPeriodEnd: new Date(1_790_000_000 * 1000),
+    });
+  });
+
+  it('renews again once a portal cancellation is undone (cancel_at cleared)', () => {
+    const sub = toProviderSubscription(
+      stripeSubscription({ cancelAt: null, cancelAtPeriodEnd: false }),
+    );
+    expect(sub).toMatchObject({
+      cancelAtPeriodEnd: false,
+      currentPeriodEnd: new Date(1_790_000_000 * 1000),
+    });
+  });
+
+  it('still reads the classic cancel_at_period_end flag', () => {
+    expect(
+      toProviderSubscription(stripeSubscription({ cancelAtPeriodEnd: true }))
+        .cancelAtPeriodEnd,
+    ).toBe(true);
+  });
+
   it('tolerates missing metadata and amounts', () => {
     const sub = toProviderSubscription(
       stripeSubscription({ workspaceId: null, unitAmount: null }),
