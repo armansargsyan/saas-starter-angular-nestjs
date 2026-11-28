@@ -231,6 +231,7 @@ describe('TeamPage', () => {
       req.flush({
         invite: invite('new@example.com', { role: 'admin' }),
         acceptUrl: 'https://app.test/invite#token=abc',
+        emailStatus: 'disabled',
       });
       await settle();
       TestBed.tick();
@@ -240,6 +241,9 @@ describe('TeamPage', () => {
       await fixture.whenStable();
       expect(q('[data-testid="invite-link-box"]')?.textContent).toContain(
         'Share this link with new@example.com',
+      );
+      expect(q('[data-testid="invite-email-note"]')?.textContent).toContain(
+        'This app doesn’t send emails',
       );
       expect((q('[data-testid="invite-link"]') as HTMLInputElement).value).toBe(
         'https://app.test/invite#token=abc',
@@ -310,6 +314,7 @@ describe('TeamPage', () => {
       again.flush({
         invite: invite('a@example.com'),
         acceptUrl: 'https://app.test/invite#token=new',
+        emailStatus: 'sent',
       });
       await settle();
       TestBed.tick();
@@ -318,6 +323,12 @@ describe('TeamPage', () => {
       expect(
         (q('[data-testid="invite-link"]') as HTMLInputElement).value,
       ).toContain('token=new');
+      expect(q('[data-testid="invite-link-box"]')?.textContent).toContain(
+        'Invite sent to a@example.com',
+      );
+      expect(q('[data-testid="invite-email-note"]')?.textContent).toContain(
+        'We emailed them the link.',
+      );
 
       el.querySelector<HTMLElement>('[data-testid="revoke"]')?.click();
       await settle();

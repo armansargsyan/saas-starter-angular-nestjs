@@ -49,7 +49,33 @@ export const envSchema = z.object({
   STRIPE_WEBHOOK_SECRET: prefixed('whsec_', 'webhook signing secret'),
   STRIPE_PRICE_PRO: prefixed('price_', 'Stripe price id'),
   STRIPE_PRICE_TEAM: prefixed('price_', 'Stripe price id'),
+
+  // Invite emails through Resend. Optional: without both, no email is sent
+  // and the inviter shares the link. EMAIL_FROM must be on a domain verified
+  // in Resend, e.g. `SaaS Starter <invites@example.com>`.
+  RESEND_API_KEY: prefixed('re_', 'Resend API key').optional(),
+  EMAIL_FROM: nonEmpty
+    .refine((value) => !/[\r\n]/.test(value), 'must be a single line')
+    .refine(
+      (value) =>
+        /^[^<>@\s]+@[^<>@\s]+\.[^<>@\s]+$/.test(value) ||
+        /^[^<>]+<[^<>@\s]+@[^<>@\s]+\.[^<>@\s]+>$/.test(value),
+      'must be an address, or "Name <address>"',
+    )
+    .optional(),
 });
+
+/**
+ * The email settings come as a pair. Checked apart from the schema, so it's
+ * reported together with any other problem (an object refinement would be
+ * skipped while a field is missing).
+ */
+function emailPairProblem(input: Record<string, unknown>): string | null {
+  const key = input['RESEND_API_KEY'] !== undefined;
+  const from = input['EMAIL_FROM'] !== undefined;
+  if (key === from) return null;
+  return `  - ${key ? 'EMAIL_FROM' : 'RESEND_API_KEY'}: is required when the other email setting is set`;
+}
 
 export type Env = z.infer<typeof envSchema>;
 
@@ -63,11 +89,18 @@ export function validateEnv(raw: Record<string, unknown>): Env {
     Object.entries(raw).filter(([, value]) => value !== ''),
   );
   const result = envSchema.safeParse(input);
-  if (!result.success) {
-    const problems = result.error.issues
-      .map((issue) => `  - ${issue.path.join('.')}: ${issue.message}`)
-      .join('\n');
-    throw new Error(`Invalid environment configuration:\n${problems}`);
+  const problems = [
+    ...(result.success
+      ? []
+      : result.error.issues.map(
+          (issue) => `  - ${issue.path.join('.')}: ${issue.message}`,
+        )),
+    emailPairProblem(input),
+  ].filter((problem) => problem !== null);
+  if (!result.success || problems.length) {
+    throw new Error(
+      `Invalid environment configuration:\n${problems.join('\n')}`,
+    );
   }
   return result.data;
 }

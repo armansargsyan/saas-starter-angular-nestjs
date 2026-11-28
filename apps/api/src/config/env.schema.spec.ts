@@ -108,6 +108,58 @@ describe('validateEnv', () => {
     expect(message).toContain('STRIPE_PRICE_PRO');
   });
 
+  it('takes the optional invite email settings together, or not at all', () => {
+    const email = {
+      RESEND_API_KEY: 're_' + 'dummy',
+      EMAIL_FROM: 'SaaS Starter <invites@example.com>',
+    };
+    expect(validateEnv({ ...valid, ...email })).toMatchObject(email);
+    expect(
+      validateEnv({ ...valid, RESEND_API_KEY: '', EMAIL_FROM: '' }),
+    ).not.toHaveProperty('RESEND_API_KEY');
+    expect(
+      validateEnv({ ...valid, ...email, EMAIL_FROM: 'invites@example.com' })
+        .EMAIL_FROM,
+    ).toBe('invites@example.com');
+
+    expect(
+      errorOf({ ...valid, RESEND_API_KEY: email.RESEND_API_KEY }),
+    ).toContain('EMAIL_FROM: is required when the other email setting is set');
+    expect(errorOf({ ...valid, EMAIL_FROM: email.EMAIL_FROM })).toContain(
+      'RESEND_API_KEY',
+    );
+    // Reported together with unrelated problems, not after they're fixed.
+    const both = errorOf({
+      ...valid,
+      STRIPE_SECRET_KEY: undefined,
+      RESEND_API_KEY: email.RESEND_API_KEY,
+    });
+    expect(both).toContain('STRIPE_SECRET_KEY');
+    expect(both).toContain('EMAIL_FROM: is required');
+  });
+
+  it.each([
+    ['not an address', 'SaaS Starter'],
+    ['two lines', 'a@example.com\nBcc: x@example.com'],
+    ['a bad name form', 'Name <not-an-address>'],
+  ])('rejects EMAIL_FROM: %s', (_, from) => {
+    expect(
+      errorOf({ ...valid, RESEND_API_KEY: 're_' + 'dummy', EMAIL_FROM: from }),
+    ).toContain('EMAIL_FROM');
+  });
+
+  it('rejects a key that is not a Resend key, without echoing it', () => {
+    const message = errorOf({
+      ...valid,
+      RESEND_API_KEY: 'sk_' + 'something',
+      EMAIL_FROM: 'a@example.com',
+    });
+    expect(message).toContain(
+      'RESEND_API_KEY: must be a Resend API key (re_…)',
+    );
+    expect(message).not.toContain('something');
+  });
+
   it('rejects an invalid PORT and NODE_ENV', () => {
     const message = errorOf({ ...valid, PORT: '70000', NODE_ENV: 'staging' });
     expect(message).toContain('PORT');

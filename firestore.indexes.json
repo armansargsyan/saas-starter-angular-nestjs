@@ -23,6 +23,12 @@
       "indexes": []
     },
     {
+      "collectionGroup": "emailQuota",
+      "fieldPath": "expireAt",
+      "ttl": true,
+      "indexes": []
+    },
+    {
       "collectionGroup": "daily",
       "fieldPath": "referrers",
       "indexes": []
