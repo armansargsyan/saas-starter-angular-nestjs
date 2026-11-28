@@ -92,6 +92,8 @@ export abstract class LinksRepository {
     personalOwnerUid: string | null,
   ): Promise<StoredLink>;
   abstract get(code: string): Promise<StoredLink | null>;
+  /** How many links the workspace has (a count query, not `linkCount`). */
+  abstract countByWorkspace(workspaceId: string): Promise<number>;
   /** Newest first. `cursor` is the code of the last link of the previous page. */
   abstract listByWorkspace(
     workspaceId: string,
@@ -229,6 +231,14 @@ export class FirestoreLinksRepository extends LinksRepository {
   async get(code: string): Promise<StoredLink | null> {
     const snap = await this.links().doc(code).get();
     return snap.exists ? toStoredLink(code, snap.data() ?? {}) : null;
+  }
+
+  async countByWorkspace(workspaceId: string): Promise<number> {
+    const snap = await this.links()
+      .where('workspaceId', '==', workspaceId)
+      .count()
+      .get();
+    return snap.data().count;
   }
 
   async listByWorkspace(

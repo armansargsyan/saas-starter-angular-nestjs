@@ -5,7 +5,7 @@ import {
   HttpTestingController,
   provideHttpClientTesting,
 } from '@angular/common/http/testing';
-import type { MeResponse, Team } from '@saas-starter/shared';
+import { DEMO_UID, type MeResponse, type Team } from '@saas-starter/shared';
 import { provideRouter, Router } from '@angular/router';
 import { FakeAuth } from '../../testing/fake-auth';
 import { settle } from '../../testing/settle';
@@ -136,6 +136,48 @@ describe('AppShell', () => {
     await settle();
     expect(auth.signOut).toHaveBeenCalled();
     expect(navigate).toHaveBeenCalledWith('/login?redirect=%2Fadmin');
+  });
+
+  it('marks the shared demo account, and leaves it for sign-up', async () => {
+    auth.signIn(DEMO_UID, { providers: [] });
+    const navigate = vi
+      .spyOn(TestBed.inject(Router), 'navigateByUrl')
+      .mockResolvedValue(true);
+    const { el } = await render();
+    expect(el.querySelector('[data-testid="demo-banner"]')).not.toBeNull();
+    el.querySelector<HTMLElement>('[data-testid="leave-demo"]')?.click();
+    await settle();
+    expect(auth.signOut).toHaveBeenCalled();
+    expect(navigate).toHaveBeenCalledWith('/signup');
+  });
+
+  it('says so when leaving the demo fails, and stays', async () => {
+    auth.signIn(DEMO_UID, { providers: [] });
+    auth.signOut.mockRejectedValueOnce(new Error('offline'));
+    const navigate = vi.spyOn(TestBed.inject(Router), 'navigateByUrl');
+    const { el, fixture } = await render();
+    el.querySelector<HTMLElement>('[data-testid="leave-demo"]')?.click();
+    await settle();
+    await fixture.whenStable();
+    expect(
+      el.querySelector('[data-testid="leave-demo-failed"]')?.textContent,
+    ).toContain('Couldn’t sign out');
+    expect(navigate).not.toHaveBeenCalled();
+  });
+
+  it('shows no demo banner for other accounts', async () => {
+    const { el } = await render();
+    expect(el.querySelector('[data-testid="demo-banner"]')).toBeNull();
+  });
+
+  it('shows no demo banner while an admin views the demo account', async () => {
+    auth.impersonatedBy.set('admin-1');
+    auth.signIn(DEMO_UID, { providers: [] });
+    const { el } = await render();
+    expect(el.querySelector('[data-testid="demo-banner"]')).toBeNull();
+    expect(
+      el.querySelector('[data-testid="impersonation-banner"]'),
+    ).not.toBeNull();
   });
 
   it('says so when signing out fails, and stays', async () => {

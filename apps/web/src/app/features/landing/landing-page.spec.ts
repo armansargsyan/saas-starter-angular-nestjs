@@ -1,11 +1,13 @@
-import { ApplicationRef } from '@angular/core';
+import { ApplicationRef, type WritableSignal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideHttpClient } from '@angular/common/http';
 import { provideHttpClientTesting } from '@angular/common/http/testing';
 import { provideRouter, Router } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
 import { FakeAuth } from '../../../testing/fake-auth';
+import { fakeDemo } from '../../../testing/fake-demo';
 import { AuthService } from '../../core/auth.service';
+import { DemoService } from '../../core/demo.service';
 import { LandingPage } from './landing-page';
 
 describe('LandingPage', () => {
@@ -20,6 +22,7 @@ describe('LandingPage', () => {
         provideHttpClient(),
         provideHttpClientTesting(),
         { provide: AuthService, useValue: auth },
+        fakeDemo(),
       ],
     });
   });
@@ -45,6 +48,20 @@ describe('LandingPage', () => {
       'Skip to content',
     );
     expect(el.querySelector('main')?.getAttribute('tabindex')).toBe('-1');
+  });
+
+  it('offers the demo only when the api has it on, and only signed out', async () => {
+    const { fixture, el } = await render();
+    const demoButton = () => el.querySelector('[data-testid="demo"]');
+    expect(demoButton()).toBeNull();
+
+    (TestBed.inject(DemoService).enabled as WritableSignal<boolean>).set(true);
+    await fixture.whenStable();
+    expect(demoButton()?.textContent).toContain('Try the live demo');
+
+    auth.signIn();
+    await fixture.whenStable();
+    expect(demoButton()).toBeNull();
   });
 
   it('points the CTAs at sign up when signed out, and the dashboard when signed in', async () => {
@@ -83,6 +100,7 @@ describe('LandingPage', () => {
           provideHttpClient(),
           provideHttpClientTesting(),
           { provide: AuthService, useValue: auth },
+          fakeDemo(),
         ],
       });
       const harness = await RouterTestingHarness.create();

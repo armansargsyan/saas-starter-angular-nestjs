@@ -55,6 +55,12 @@ export class FakeLinksRepository extends LinksRepository {
     return this.links.get(code) ?? null;
   }
 
+  async countByWorkspace(workspaceId: string): Promise<number> {
+    return [...this.links.values()].filter(
+      (link) => link.workspaceId === workspaceId,
+    ).length;
+  }
+
   async listByWorkspace(workspaceId: string, limit: number, cursor?: string) {
     const all = [...this.links.values()]
       .filter((link) => link.workspaceId === workspaceId)

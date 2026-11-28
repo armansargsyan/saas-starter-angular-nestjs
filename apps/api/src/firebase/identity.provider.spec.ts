@@ -16,6 +16,7 @@ describe('FirebaseIdentityProvider', () => {
         iat: 1_780_000_000,
         auth_time: 1_779_999_000,
         role: 'admin',
+        firebase: { sign_in_provider: 'password' },
       });
 
       const token = await provider({ verifyIdToken }).verifyIdToken('tok');
@@ -30,6 +31,7 @@ describe('FirebaseIdentityProvider', () => {
         impersonatedBy: null,
         impersonatedAt: null,
         role: 'admin',
+        signInProvider: 'password',
       });
     });
 

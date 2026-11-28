@@ -39,6 +39,8 @@ export const API_ERROR_CODES = [
   'team_deleting',
   /** 409: your account is being deleted (no new checkouts or portal). */
   'account_deleting',
+  /** 403: the shared demo account's profile can't be edited or deleted. */
+  'demo_account',
 ] as const;
 export type ApiErrorCode = (typeof API_ERROR_CODES)[number];
 

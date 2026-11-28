@@ -30,6 +30,7 @@ Environment:
   APP_URL            public origin (default: https://$PROJECT_ID.web.app)
   STRIPE_PRICE_PRO   required for deploy: price_… of the Pro plan (test mode)
   STRIPE_PRICE_TEAM  required for deploy: price_… of the Team plan (test mode)
+  DEMO_ENABLED       true: one-click demo sign-in (seed it first; default: false)
   REPOSITORY         Artifact Registry repository (default: saas-starter)
   RUNTIME_SA_NAME    runtime service account id (default: saas-starter-api)
   BUILD_SA_NAME      Cloud Build service account id (default: saas-starter-build)
@@ -349,6 +350,9 @@ cmd_deploy() {
   [[ "$STRIPE_PRICE_PRO" == price_?* && "$STRIPE_PRICE_TEAM" == price_?* ]] ||
     die "STRIPE_PRICE_PRO and STRIPE_PRICE_TEAM must be price ids (price_…)"
   [[ "$APP_URL" == https://* ]] || die "APP_URL must be https"
+  DEMO_ENABLED="${DEMO_ENABLED:-false}"
+  [[ "$DEMO_ENABLED" == true || "$DEMO_ENABLED" == false ]] ||
+    die "DEMO_ENABLED must be true or false"
 
   if [[ "$DRY_RUN" != 1 ]]; then
     local name
@@ -403,7 +407,7 @@ cmd_deploy() {
     --ingress=all \
     --cpu=1 --memory=512Mi --concurrency=80 --timeout=60s \
     --min-instances=0 --max-instances="$MAX_INSTANCES" \
-    --set-env-vars="NODE_ENV=production,APP_URL=${APP_URL},FIREBASE_PROJECT_ID=${PROJECT_ID},TRUST_PROXY_HOPS=${TRUST_PROXY_HOPS},STRIPE_PRICE_PRO=${STRIPE_PRICE_PRO},STRIPE_PRICE_TEAM=${STRIPE_PRICE_TEAM}" \
+    --set-env-vars="NODE_ENV=production,APP_URL=${APP_URL},FIREBASE_PROJECT_ID=${PROJECT_ID},TRUST_PROXY_HOPS=${TRUST_PROXY_HOPS},STRIPE_PRICE_PRO=${STRIPE_PRICE_PRO},STRIPE_PRICE_TEAM=${STRIPE_PRICE_TEAM},DEMO_ENABLED=${DEMO_ENABLED}" \
     --set-secrets="STRIPE_SECRET_KEY=${SECRET_STRIPE_KEY}:latest,STRIPE_WEBHOOK_SECRET=${SECRET_STRIPE_WEBHOOK}:latest" \
     --quiet
 

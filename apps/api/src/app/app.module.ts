@@ -4,6 +4,7 @@ import { AdminModule } from '../admin/admin.module';
 import { AuthModule } from '../auth/auth.module';
 import { BillingModule } from '../billing/billing.module';
 import { AppConfigModule } from '../config/app-config.module';
+import { DemoModule } from '../demo/demo.module';
 import { FirebaseModule } from '../firebase/firebase.module';
 import { HealthModule } from '../health/health.module';
 import { LinksModule } from '../links/links.module';
@@ -22,6 +23,7 @@ import { UsageModule } from '../usage/usage.module';
     TeamsModule,
     AdminModule,
     AccountModule,
+    DemoModule,
   ],
 })
 export class AppModule {}

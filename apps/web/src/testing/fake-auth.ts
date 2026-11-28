@@ -1,4 +1,5 @@
 import { computed, signal } from '@angular/core';
+import { DEMO_UID } from '@saas-starter/shared';
 import type { AuthService, SessionUser } from '../app/core/auth.service';
 
 /**
@@ -38,6 +39,14 @@ export class FakeAuth {
       this.impersonatedBy.set(this.state()?.uid ?? 'unknown');
       this.signIn('impersonated');
     },
+  );
+  readonly signInWithDemo = vi.fn<(customToken: string) => Promise<void>>(
+    async () =>
+      this.signIn(DEMO_UID, {
+        email: 'demo@example.com',
+        emailVerified: true,
+        providers: [],
+      }),
   );
   readonly sendPasswordReset = vi.fn<(email: string) => Promise<void>>(
     async () => undefined,

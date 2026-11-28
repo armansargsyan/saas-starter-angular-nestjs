@@ -67,7 +67,13 @@
       >
         Get started free
       </a>
-      }
+      @if (demo.enabled()) {
+      <app-demo-button
+        size="lg"
+        [class.invisible]="!auth.ready()"
+        class="w-full sm:w-auto"
+      />
+      } }
       <a
         hlmBtn
         size="lg"

@@ -11,6 +11,7 @@ import { Global, type INestApplication, Module } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
 import { Test } from '@nestjs/testing';
 import { ThrottlerStorage, ThrottlerStorageService } from '@nestjs/throttler';
+import { DEMO_MAX_LINKS, DEMO_UID } from '@saas-starter/shared';
 import type {
   Link,
   LinkListResponse,
@@ -39,6 +40,8 @@ const identity = {
     uid: token,
     emailVerified: true,
     issuedAt: NOW,
+    // The demo account is only accepted through its custom token.
+    signInProvider: 'custom',
   })),
   getUser: vi.fn(),
 };
@@ -267,6 +270,94 @@ describe('links api', () => {
         body: { targetUrl: 'https://a.com' },
       });
       expect(res.status).toBe(401);
+    });
+  });
+
+  describe('the shared demo account', () => {
+    it('creates and edits links only to example domains', async () => {
+      const ok = await createLink(DEMO_UID, {
+        targetUrl: 'https://docs.example.com/start',
+        slug: 'demo-ok',
+      });
+      expect(ok.res.status).toBe(201);
+
+      for (const targetUrl of [
+        'https://evil.test/login',
+        'https://example.com.evil.test/',
+      ]) {
+        const { res, link } = await createLink(DEMO_UID, { targetUrl });
+        expect(res.status).toBe(403);
+        expect(link).toMatchObject({ code: 'demo_account' });
+      }
+
+      const edit = await call('PATCH', '/api/links/demo-ok', {
+        as: DEMO_UID,
+        body: { targetUrl: 'https://evil.test/login' },
+      });
+      expect(edit.status).toBe(403);
+      expect(repo.links.get('demo-ok')?.targetUrl).toBe(
+        'https://docs.example.com/start',
+      );
+    });
+
+    it('never redirects a demo link off the example domains', async () => {
+      // E.g. written before the rule, or straight into the database.
+      await createLink(DEMO_UID, {
+        targetUrl: 'https://example.com/fine',
+        slug: 'demo-bad',
+      });
+      const stored = repo.links.get('demo-bad');
+      if (!stored) throw new Error('not created');
+      repo.links.set('demo-bad', {
+        ...stored,
+        targetUrl: 'https://evil.test/',
+      });
+
+      expect((await call('GET', '/r/demo-bad')).status).toBe(404);
+    });
+
+    it(`holds at most ${DEMO_MAX_LINKS} links per demo workspace`, async () => {
+      repo.plans.set(DEMO_UID, 'pro'); // not the plan limit
+      for (let i = 0; i < DEMO_MAX_LINKS; i++) {
+        repo.links.set(`d${i}`, {
+          code: `d${i}`,
+          workspaceId: DEMO_UID,
+          targetUrl: 'https://example.com/',
+          title: null,
+          createdBy: DEMO_UID,
+          createdAt: NOW,
+          clickCount: 0,
+          botClickCount: 0,
+          lastClickedAt: null,
+        });
+      }
+      const { res, link } = await createLink(DEMO_UID, {
+        targetUrl: 'https://example.com/one-more',
+      });
+      expect(res.status).toBe(403);
+      expect(link).toMatchObject({ code: 'demo_account' });
+    });
+
+    it('rate-limits demo visitors per IP, not all together', async () => {
+      repo.plans.set(DEMO_UID, 'pro');
+      const create = (ip: string) =>
+        call('POST', `/api/workspaces/${DEMO_UID}/links`, {
+          as: DEMO_UID,
+          body: { targetUrl: 'https://example.com/' },
+          headers: { 'X-Forwarded-For': ip },
+        });
+      for (let i = 0; i < RATE_LIMITS.createLink.limit; i++) {
+        expect((await create('1.1.1.1')).status).toBe(201);
+      }
+      expect((await create('1.1.1.1')).status).toBe(429);
+      expect((await create('2.2.2.2')).status).toBe(201);
+    });
+
+    it("leaves everyone else's targets alone", async () => {
+      const { res } = await createLink('alice', {
+        targetUrl: 'https://evil-but-allowed.test/',
+      });
+      expect(res.status).toBe(201);
     });
   });
 

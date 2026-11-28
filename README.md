@@ -186,7 +186,23 @@ Every route under `/api/admin` needs the `admin` custom claim (`npx nx grant-adm
 
 - **Impersonated sessions** carry `impersonatedBy` in the token, which `GET /api/auth/me` shows. They are **read-only** (any write returns `403 impersonation_read_only`), never have admin rights, and end 30 minutes after the token was minted (or after sign-in, if that comes first).
 - **Protected users:** admins can't be banned or impersonated, and neither can you yourself.
-- **Audit log:** every ban, unban and impersonation is written to `auditLog`, first as `pending`, then marked `applied` or `failed`, together with the steps that completed.
+- **Audit log:** every ban, unban and impersonation, and every account deletion, is written to `auditLog`, first as `pending`, then marked `applied` or `failed`, together with the steps that completed.
+
+### Demo account
+
+A shared demo account with sample data, opened with one click ("Try the live demo" on the landing and login pages, shown only while the demo is on):
+
+```sh
+npx nx seed-demo api                 # against the emulators (both FIREBASE_*_EMULATOR_HOST set)
+npx nx seed-demo api -- --confirm    # against the real project in FIREBASE_PROJECT_ID
+npx nx seed-demo api -- --unban      # also lift an admin's ban on the demo user
+```
+
+- **What the seed creates:** the demo user (`demo@example.com`, uid `demo-user`, no password) and a teammate, a personal workspace on Free and an "Acme Marketing" team on Team, and 7 links with 90 days of click history (referrers, countries, devices, bots).
+- **Re-running it resets the demo:** links visitors made are deleted (their codes stay retired, so shared URLs can't be reused), extra members and invites go, and sign-in methods or a changed profile on the demo user are undone. Run it on a schedule (e.g. daily) in production.
+- **It never touches real users:** only the demo's own users, workspaces and links. It skips any link code someone else owns or retired, and refuses to run if `demo@example.com` belongs to another account with a verified email. An unverified account on that address is a squat (`example.com` can't receive mail) and is deleted.
+- **Sign-in:** set `DEMO_ENABLED=true` on the api. `GET /api/auth/demo` says whether it's on; `POST /api/auth/demo` (public, 10 a minute per IP) returns a custom token for the demo user, only if that user exists, isn't banned and isn't an admin.
+- **What a demo session can't do** (`403 demo_account`), since everyone shares it: change or delete the account, pay or open the billing portal, create teams, invite people or join a team, or point links anywhere but `example.com`, `example.org` and `example.net` (redirects check this too). Each demo workspace holds at most 50 links, and rate limits count each visitor's IP separately. It is never admin, and the api only accepts it through the demo custom token, so a password or Google account someone attaches to it through Firebase is useless.
 
 ## Deploy
 
@@ -235,6 +251,7 @@ The secret values are typed at a hidden prompt and piped to `gcloud` on stdin, s
 
 ```sh
 PROJECT_ID=<your-project-id> STRIPE_PRICE_PRO=price_… STRIPE_PRICE_TEAM=price_… scripts/deploy.sh deploy
+# with the demo: add DEMO_ENABLED=true, and run `npx nx seed-demo api -- --confirm` once
 ```
 
 1. **Build:** `nx run-many -t build -p api web`. Both default to production.

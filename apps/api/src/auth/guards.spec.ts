@@ -10,6 +10,7 @@ import {
 import { Controller, Get, type INestApplication, Post } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
 import { Test } from '@nestjs/testing';
+import { DEMO_UID } from '@saas-starter/shared';
 import { IdentityProvider } from '../firebase/identity.provider';
 import type { AuthUser } from './auth-user';
 import { CurrentUser, Public, Roles } from './decorators';
@@ -290,6 +291,40 @@ describe('auth guards', () => {
         headers: { Authorization: 'Bearer token' },
       });
       expect(res.status).toBe(201);
+    });
+  });
+
+  describe('the shared demo account', () => {
+    const demo = (signInProvider: string | undefined, role?: string) =>
+      identity.verifyIdToken.mockResolvedValue({
+        uid: DEMO_UID,
+        emailVerified: true,
+        issuedAt: new Date(),
+        authTime: new Date(),
+        impersonatedBy: null,
+        impersonatedAt: null,
+        role,
+        signInProvider,
+      });
+
+    it('is accepted through its custom token', async () => {
+      demo('custom');
+      expect((await get('/t/private', 'token')).status).toBe(200);
+    });
+
+    it('is refused when signed in any other way (a password or Google added to it)', async () => {
+      for (const provider of ['password', 'google.com', undefined]) {
+        demo(provider);
+        expect((await get('/t/private', 'token')).status).toBe(401);
+      }
+    });
+
+    it('is never admin, even with the admin claim', async () => {
+      demo('custom', 'admin');
+      expect((await get('/t/admin', 'token')).status).toBe(403);
+      expect(await (await get('/t/private', 'token')).json()).toMatchObject({
+        role: 'user',
+      });
     });
   });
 

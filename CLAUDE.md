@@ -37,6 +37,7 @@ npx nx test <project>            # web | api | shared (all Vitest)
 npx nx lint <project>
 npx nx affected -t lint test build
 npx nx format:write              # Prettier
+npx nx seed-demo api             # seed/reset the shared demo account (emulators; -- --confirm for a real project)
 npx nx g @spartan-ng/cli:ui <primitive>   # add a spartan component to libs/ui
 npx nx g @nx/angular:component …          # prefer Nx generators for scaffolding
 ```

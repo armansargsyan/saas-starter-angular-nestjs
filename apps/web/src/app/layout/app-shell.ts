@@ -13,7 +13,7 @@ import {
   RouterLinkActive,
   RouterOutlet,
 } from '@angular/router';
-import { IMPERSONATION_MAX_MINUTES } from '@saas-starter/shared';
+import { DEMO_UID, IMPERSONATION_MAX_MINUTES } from '@saas-starter/shared';
 import { HlmAlertImports } from '@spartan-ng/helm/alert';
 import { AuthService } from '../core/auth.service';
 import { ProfileService } from '../core/profile.service';
@@ -131,6 +131,36 @@ import { WorkspaceSwitcher } from './workspace-switcher';
       </div>
     }
 
+    @if (isDemo()) {
+      <div class="bg-muted border-b" data-testid="demo-banner">
+        <div
+          class="mx-auto flex max-w-6xl flex-wrap items-baseline gap-x-2 px-4 py-2 text-sm sm:px-6"
+        >
+          <p>
+            You’re in the shared demo account: anyone can change it, and it’s
+            reset from time to time.
+          </p>
+          <button
+            type="button"
+            class="font-medium underline underline-offset-4"
+            (click)="leaveDemo()"
+            data-testid="leave-demo"
+          >
+            Create your own account
+          </button>
+          @if (stopFailed()) {
+            <p
+              role="alert"
+              class="w-full font-medium"
+              data-testid="leave-demo-failed"
+            >
+              Couldn’t sign out. Try again.
+            </p>
+          }
+        </div>
+      </div>
+    }
+
     <main
       id="main"
       tabindex="-1"
@@ -168,7 +198,7 @@ export class AppShell {
     { path: '/billing', label: 'Billing' },
   ];
 
-  /** Signing out failed (the session goes on): say so in the banner. */
+  /** Signing out (of an impersonated or demo session) failed: say so in its banner. */
   protected readonly stopFailed = signal(false);
 
   /** When the api stops accepting the impersonated session (epoch ms). */
@@ -206,6 +236,23 @@ export class AppShell {
       !user.emailVerified &&
       user.providers.includes('password')
     );
+  }
+
+  /** The shared demo account (not while an admin views it). */
+  protected readonly isDemo = computed(
+    () => this.auth.user()?.uid === DEMO_UID && !this.auth.impersonatedBy(),
+  );
+
+  /** Signs out of the demo and opens sign-up. */
+  protected async leaveDemo(): Promise<void> {
+    this.stopFailed.set(false);
+    try {
+      await this.auth.signOut();
+    } catch {
+      this.stopFailed.set(true);
+      return;
+    }
+    await this.router.navigateByUrl('/signup');
   }
 
   protected async signOut(): Promise<void> {

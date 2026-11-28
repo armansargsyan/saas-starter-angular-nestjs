@@ -48,6 +48,16 @@
         "cwd": "{workspaceRoot}"
       }
     },
+    "seed-demo": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "node --env-file-if-exists=.env apps/api/scripts/seed-demo.mts",
+        "cwd": "{workspaceRoot}"
+      },
+      "metadata": {
+        "description": "Seeds or resets the shared demo account and its sample links (emulators, or a real project with -- --confirm)."
+      }
+    },
     "typecheck-scripts": {
       "executor": "nx:run-commands",
       "cache": true,

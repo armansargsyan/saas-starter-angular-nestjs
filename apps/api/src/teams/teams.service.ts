@@ -26,6 +26,7 @@ import {
 import type { AuthUser } from '../auth/auth-user';
 import { Clock } from '../common/clock';
 import { AppConfigService } from '../config/app-config.service';
+import { refuseForDemo } from '../demo/demo-guard';
 import { WorkspaceAccessService } from '../workspaces/workspace-access.service';
 import { InviteMailer } from './invite.mailer';
 import {
@@ -62,6 +63,7 @@ export class TeamsService {
 
   /** The creator becomes owner. Members beyond the owner need the Team plan. */
   async create(user: AuthUser, name: string): Promise<Team> {
+    refuseForDemo(user, 'Creating a team');
     const team = await this.teams.createTeam(
       { uid: user.uid, email: user.email },
       name,
@@ -151,6 +153,7 @@ export class TeamsService {
     teamId: string,
     body: { email: string; role: AssignableRole },
   ): Promise<CreateInviteResponse> {
+    refuseForDemo(user, 'Inviting people');
     const callerRole = await this.requirePermission(
       user,
       teamId,
@@ -251,6 +254,7 @@ export class TeamsService {
   }
 
   async accept(user: AuthUser, token: string): Promise<Team> {
+    refuseForDemo(user, 'Joining a team');
     const result = await this.resolve(user, token, 'accept');
     if (!result.ok) throw toHttpError(result);
     return this.get(user, result.teamId);

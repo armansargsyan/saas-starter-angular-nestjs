@@ -21,7 +21,9 @@ import { HlmSeparatorImports } from '@spartan-ng/helm/separator';
 import { authErrorMessage } from '../../core/auth-errors';
 import { safeRedirect } from '../../core/auth.guards';
 import { AuthService } from '../../core/auth.service';
+import { DemoService } from '../../core/demo.service';
 import { AuthCard } from './auth-card';
+import { DemoButton } from './demo-button';
 import { FormField } from './form-field';
 import { focusFirstInvalid } from './focus-first-invalid';
 import { GoogleButton } from './google-button';
@@ -36,6 +38,7 @@ import { GoogleButton } from './google-button';
     HlmInputImports,
     HlmSeparatorImports,
     AuthCard,
+    DemoButton,
     FormField,
     GoogleButton,
   ],
@@ -44,6 +47,7 @@ import { GoogleButton } from './google-button';
 })
 export class LoginPage {
   private readonly auth = inject(AuthService);
+  protected readonly demo = inject(DemoService);
   private readonly router = inject(Router);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
   private readonly injector = inject(Injector);

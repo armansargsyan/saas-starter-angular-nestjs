@@ -7,6 +7,7 @@ import {
   NotFoundException,
   ServiceUnavailableException,
 } from '@nestjs/common';
+import { DEMO_UID } from '@saas-starter/shared';
 import type { AuthUser } from '../auth/auth-user';
 import type { AppConfigService } from '../config/app-config.service';
 import type { WorkspaceAccessService } from '../workspaces/workspace-access.service';
@@ -104,6 +105,23 @@ describe('BillingService', () => {
       access as unknown as WorkspaceAccessService,
       config,
     );
+  });
+
+  it('refuses checkout and portal for the shared demo account (403 demo_account)', async () => {
+    const demo = { ...alice, uid: DEMO_UID };
+    for (const call of [
+      () => service.createCheckout(demo, DEMO_UID, 'pro'),
+      () => service.createPortal(demo, DEMO_UID),
+    ]) {
+      const err = await call().catch((e: unknown) => e);
+      expect(err).toBeInstanceOf(ForbiddenException);
+      expect((err as ForbiddenException).getResponse()).toMatchObject({
+        code: 'demo_account',
+      });
+    }
+    expect(provider.createCustomer).not.toHaveBeenCalled();
+    expect(provider.createCheckoutSession).not.toHaveBeenCalled();
+    expect(provider.createPortalSession).not.toHaveBeenCalled();
   });
 
   describe('while an account deletion holds the workspace', () => {

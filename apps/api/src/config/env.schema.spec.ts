@@ -27,7 +27,20 @@ describe('validateEnv', () => {
       NODE_ENV: 'development',
       PORT: 3000,
       TRUST_PROXY_HOPS: 1,
+      DEMO_ENABLED: false,
     });
+  });
+
+  it('reads DEMO_ENABLED as a boolean, accepting only true or false', () => {
+    expect(validateEnv({ ...valid, DEMO_ENABLED: 'true' }).DEMO_ENABLED).toBe(
+      true,
+    );
+    expect(validateEnv({ ...valid, DEMO_ENABLED: 'false' }).DEMO_ENABLED).toBe(
+      false,
+    );
+    expect(errorOf({ ...valid, DEMO_ENABLED: 'yes' })).toContain(
+      'DEMO_ENABLED',
+    );
   });
 
   it('reduces APP_URL to its origin and rejects non-http URLs', () => {

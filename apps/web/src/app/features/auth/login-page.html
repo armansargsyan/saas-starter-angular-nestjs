@@ -97,6 +97,17 @@
         {{ busy() === 'email' ? 'Signing in…' : 'Sign in' }}
       </button>
     </form>
+
+    @if (demo.enabled()) {
+    <div
+      class="text-muted-foreground flex items-center gap-3 text-xs uppercase"
+    >
+      <hr hlmSeparator class="flex-1" />
+      just looking?
+      <hr hlmSeparator class="flex-1" />
+    </div>
+    <app-demo-button variant="secondary" />
+    }
   </div>
 
   <p authFooter>

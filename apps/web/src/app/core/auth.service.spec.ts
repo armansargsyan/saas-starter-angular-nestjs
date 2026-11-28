@@ -394,6 +394,18 @@ describe('AuthService', () => {
     expect(auth.isAdmin()).toBe(false);
   });
 
+  it('signs in to the demo with a custom token, as an ordinary session', async () => {
+    const auth = create();
+    await settle();
+    await auth.signInWithDemo('demo-token');
+    expect(fb.mod.signInWithCustomToken).toHaveBeenCalledWith(
+      fb.auth,
+      'demo-token',
+    );
+    expect(auth.user()?.uid).toBe('target');
+    expect(auth.impersonatedBy()).toBeNull();
+  });
+
   it('signs in with an impersonation token and reads the session window', async () => {
     const auth = create();
     await settle();
