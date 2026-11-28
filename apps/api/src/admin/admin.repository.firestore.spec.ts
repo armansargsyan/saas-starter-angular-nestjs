@@ -9,8 +9,8 @@ import {
   getFirestore,
   Timestamp,
 } from 'firebase-admin/firestore';
+import { FirestoreAuditLogRepository } from '../audit/audit-log.repository';
 import { FirestoreAdminRepository } from './admin.repository';
-import { FirestoreAuditLogRepository } from './audit-log.repository';
 
 const host = process.env['FIRESTORE_EMULATOR_HOST'];
 const PROJECT = 'demo-links-test';

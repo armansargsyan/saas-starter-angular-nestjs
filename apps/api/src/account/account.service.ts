@@ -15,6 +15,7 @@ import {
   type updateProfileSchema,
 } from '@saas-starter/shared';
 import type { z } from 'zod';
+import { AuditTrail } from '../audit/audit-trail';
 import type { AuthUser } from '../auth/auth-user';
 import { BillingProvider } from '../billing/billing.provider';
 import { Clock } from '../common/clock';
@@ -43,6 +44,7 @@ export class AccountService {
     private readonly billing: BillingProvider,
     private readonly identity: IdentityProvider,
     private readonly clock: Clock,
+    private readonly audit: AuditTrail,
   ) {}
 
   /**
@@ -100,6 +102,10 @@ export class AccountService {
    * 6. Delete the Firebase Auth user last: until then the caller can still
    *    sign in and retry; after it, every token they hold is rejected.
    *
+   * Each attempt past step 1 is audit-logged (`account.delete`): pending
+   * before step 2, then applied, or failed with the steps that completed.
+   * Every retry adds its own entry, so one account may have several.
+   *
    * It runs in the request: a very large workspace (tens of thousands of
    * links) may outlast a proxy timeout. Every step is idempotent, so the
    * retry continues where it stopped; the web app also treats "the user is
@@ -126,26 +132,49 @@ export class AccountService {
     const blocking = owned.filter((m) => m.teamExists && m.memberCount > 1);
     if (blocking.length) throw ownsTeams(blocking);
 
+    const joined = memberships.filter((m) => m.role !== 'owner');
     try {
-      for (const team of owned) {
-        await this.repo.lockOwnedTeam(team.teamId, user.uid, now);
-      }
-      await this.repo.lockPersonalWorkspace(user.uid, now);
-      for (const workspaceId of [user.uid, ...owned.map((m) => m.teamId)]) {
-        await this.cancelBilling(workspaceId);
-      }
-      for (const team of owned) {
-        await this.repo.deleteOwnedTeamDoc(team.teamId, user.uid);
-      }
-      for (const team of owned) {
-        await this.repo.deleteWorkspaceData(team.teamId);
-      }
-      await this.repo.deleteWorkspaceData(user.uid);
-      for (const team of memberships.filter((m) => m.role !== 'owner')) {
-        await this.repo.leaveTeam(team.teamId, user.uid);
-      }
-      await this.repo.deleteProfile(user.uid);
-      await this.identity.deleteUser(user.uid);
+      const entry = {
+        actorUid: user.uid,
+        action: 'account.delete' as const,
+        targetUid: user.uid,
+        meta: { ownedTeams: owned.length, joinedTeams: joined.length },
+      };
+      await this.audit.run(entry, async (step) => {
+        await step('teamsLocked', async () => {
+          for (const team of owned) {
+            await this.repo.lockOwnedTeam(team.teamId, user.uid, now);
+          }
+        });
+        await step('personalLocked', () =>
+          this.repo.lockPersonalWorkspace(user.uid, now),
+        );
+        await step('billingCancelled', async () => {
+          for (const workspaceId of [user.uid, ...owned.map((m) => m.teamId)]) {
+            await this.cancelBilling(workspaceId);
+          }
+        });
+        await step('teamDocsDeleted', async () => {
+          for (const team of owned) {
+            await this.repo.deleteOwnedTeamDoc(team.teamId, user.uid);
+          }
+        });
+        await step('teamDataDeleted', async () => {
+          for (const team of owned) {
+            await this.repo.deleteWorkspaceData(team.teamId);
+          }
+        });
+        await step('personalDataDeleted', () =>
+          this.repo.deleteWorkspaceData(user.uid),
+        );
+        await step('teamsLeft', async () => {
+          for (const team of joined) {
+            await this.repo.leaveTeam(team.teamId, user.uid);
+          }
+        });
+        await step('profileDeleted', () => this.repo.deleteProfile(user.uid));
+        await step('authUserDeleted', () => this.identity.deleteUser(user.uid));
+      });
     } catch (err) {
       if (err instanceof HttpException) throw err;
       if (err instanceof TeamHasMembersError) {
@@ -154,15 +183,13 @@ export class AccountService {
         throw ownsTeams(team ? [team] : []);
       }
       if (err instanceof TeamNotOwnedError) {
-        // Inconsistent data a retry won't fix: needs a person to look.
-        this.logger.error(err.message);
+        // Inconsistent data a retry won't fix: needs a person to look (the
+        // audit trail has logged it).
         throw new InternalServerErrorException(
           'Your account could not be deleted. Please contact support.',
         );
       }
-      this.logger.error(
-        `Account deletion for ${user.uid} stopped: ${(err as Error).message}`,
-      );
+      // The audit trail has logged the cause.
       throw new ServiceUnavailableException(
         'Your account could not be fully deleted. Please try again.',
       );

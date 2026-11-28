@@ -16,6 +16,8 @@ import {
   IMPERSONATION_MAX_MINUTES,
   type ImpersonationResponse,
 } from '@saas-starter/shared';
+import type { AuditAction } from '../audit/audit-log.repository';
+import { type AuditStep, AuditTrail } from '../audit/audit-trail';
 import type { AuthUser } from '../auth/auth-user';
 import { Clock } from '../common/clock';
 import {
@@ -28,7 +30,6 @@ import {
   MAX_SUBSCRIPTIONS_SCANNED,
   type SubscriptionRecord,
 } from './admin.repository';
-import { type AuditAction, AuditLogRepository } from './audit-log.repository';
 
 const DAY_MS = 86_400_000;
 /** Subscriptions that grant a plan. */
@@ -42,9 +43,6 @@ const MONTHLY_FACTOR: Record<string, number> = {
   week: 52 / 12,
   day: 365 / 12,
 };
-
-/** Runs steps in order and remembers which ones completed. */
-type Steps = (name: string, step: () => Promise<unknown>) => Promise<void>;
 
 /**
  * Admin actions. Targets are checked against Firebase Auth (the source of
@@ -60,7 +58,7 @@ export class AdminService {
 
   constructor(
     private readonly repo: AdminRepository,
-    private readonly audit: AuditLogRepository,
+    private readonly audit: AuditTrail,
     private readonly identity: IdentityProvider,
     private readonly clock: Clock,
   ) {}
@@ -194,50 +192,20 @@ export class AdminService {
   }
 
   /**
-   * Audit first (pending), run the steps, then mark applied, or failed with
-   * the steps that did complete, so a partial action is never misreported.
+   * Runs the steps inside their audit entry. Any failure is a 503 "try
+   * again": the steps are idempotent, and if the entry couldn't be written
+   * nothing ran.
    */
   private async audited(
     admin: AuthUser,
     action: AuditAction,
     targetUid: string,
-    run: (step: Steps) => Promise<void>,
+    run: (step: AuditStep) => Promise<void>,
   ): Promise<void> {
-    const id = await this.audit.begin({
-      actorUid: admin.uid,
-      action,
-      targetUid,
-    });
-    const completed: string[] = [];
-    const step: Steps = async (name, fn) => {
-      await fn();
-      completed.push(name);
-    };
     try {
-      await run(step);
-    } catch (err) {
-      const error = (err as Error).message;
-      this.logger.error(
-        `${action} on ${targetUid} failed after [${completed.join(', ')}]: ${error}`,
-      );
-      await this.finishQuietly(id, 'failed', { error, completed });
+      await this.audit.run({ actorUid: admin.uid, action, targetUid }, run);
+    } catch {
       throw new ServiceUnavailableException('The action failed; try again');
-    }
-    // The action happened: a failure to mark it must not look like it didn't.
-    await this.finishQuietly(id, 'applied', { completed });
-  }
-
-  private async finishQuietly(
-    id: string,
-    status: 'applied' | 'failed',
-    details: { error?: string; completed: string[] },
-  ): Promise<void> {
-    try {
-      await this.audit.finish(id, status, details);
-    } catch (err) {
-      this.logger.error(
-        `Audit entry ${id} could not be marked ${status}: ${(err as Error).message}`,
-      );
     }
   }
 

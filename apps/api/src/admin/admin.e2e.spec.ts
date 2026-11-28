@@ -16,6 +16,7 @@ import type {
   ImpersonationResponse,
 } from '@saas-starter/shared';
 import { configureApp } from '../app/configure-app';
+import { AuditLogRepository } from '../audit/audit-log.repository';
 import { FirebaseAuthGuard } from '../auth/firebase-auth.guard';
 import { RolesGuard } from '../auth/roles.guard';
 import { Clock } from '../common/clock';
@@ -23,7 +24,6 @@ import { IdentityProvider } from '../firebase/identity.provider';
 import { AdminModule } from './admin.module';
 import { AdminRepository, type AdminUserRecord } from './admin.repository';
 import { mrrByCurrency } from './admin.service';
-import { AuditLogRepository } from './audit-log.repository';
 
 const NOW = new Date('2026-06-10T12:00:00Z');
 
@@ -259,6 +259,18 @@ describe('admin api', () => {
         error: 'auth/internal-error: details',
         completed: ['status', 'disabled'],
       });
+    });
+
+    it('answers 503 and changes nothing when the audit entry cannot be written', async () => {
+      audit.begin.mockRejectedValueOnce(new Error('firestore down'));
+
+      const res = await call('POST', '/users/bob/ban', 'admin-1');
+
+      expect(res.status).toBe(503);
+      expect(JSON.stringify(res.body)).not.toContain('firestore');
+      expect(repo.setStatus).not.toHaveBeenCalled();
+      expect(identity.setDisabled).not.toHaveBeenCalled();
+      expect(audit.finish).not.toHaveBeenCalled();
     });
 
     it('still answers 200 when only marking the audit entry fails', async () => {

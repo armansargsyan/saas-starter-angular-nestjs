@@ -6,6 +6,8 @@ import {
   Logger,
   ServiceUnavailableException,
 } from '@nestjs/common';
+import type { AuditLogRepository } from '../audit/audit-log.repository';
+import { AuditTrail } from '../audit/audit-trail';
 import type { AuthUser } from '../auth/auth-user';
 import type { BillingProvider } from '../billing/billing.provider';
 import type { Clock } from '../common/clock';
@@ -59,6 +61,7 @@ describe('AccountService', () => {
   let repo: Mocks<keyof AccountRepository>;
   let billing: Mocks<'cancelAllSubscriptions' | 'expireOpenCheckoutSessions'>;
   let identity: Mocks<'updateProfile' | 'deleteUser' | 'getUser'>;
+  let audit: Mocks<'begin' | 'finish'>;
   let service: AccountService;
 
   beforeEach(() => {
@@ -90,11 +93,16 @@ describe('AccountService', () => {
         photoURL: null,
       })),
     };
+    audit = {
+      begin: vi.fn(async () => 'audit-1'),
+      finish: vi.fn(async () => undefined),
+    };
     service = new AccountService(
       repo as unknown as AccountRepository,
       billing as unknown as BillingProvider,
       identity as unknown as IdentityProvider,
       { now: () => NOW } as Clock,
+      new AuditTrail(audit as unknown as AuditLogRepository),
     );
   });
 
@@ -290,6 +298,84 @@ describe('AccountService', () => {
       await expect(service.deleteAccount(alice)).resolves.toBeUndefined();
       expect(identity.deleteUser).toHaveBeenCalledWith('alice');
       expect(repo.deleteProfile).toHaveBeenCalledTimes(2);
+    });
+
+    it('audit-logs the deletion before it starts, then marks it applied', async () => {
+      repo.listMemberships.mockResolvedValue([
+        membership({ teamId: 'solo', role: 'owner', memberCount: 1 }),
+        membership({ teamId: 'other', role: 'member' }),
+      ]);
+      repo.lockOwnedTeam.mockImplementation(async () => {
+        expect(audit.begin).toHaveBeenCalled(); // pending before any change
+      });
+
+      await service.deleteAccount(alice);
+
+      expect(audit.begin).toHaveBeenCalledWith({
+        actorUid: 'alice',
+        action: 'account.delete',
+        targetUid: 'alice',
+        meta: { ownedTeams: 1, joinedTeams: 1 },
+      });
+      expect(audit.finish).toHaveBeenCalledWith('audit-1', 'applied', {
+        completed: [
+          'teamsLocked',
+          'personalLocked',
+          'billingCancelled',
+          'teamDocsDeleted',
+          'teamDataDeleted',
+          'personalDataDeleted',
+          'teamsLeft',
+          'profileDeleted',
+          'authUserDeleted',
+        ],
+      });
+    });
+
+    it('marks the audit entry failed with the steps that completed', async () => {
+      repo.deleteWorkspaceData.mockRejectedValueOnce(new Error('unavailable'));
+
+      await expect(service.deleteAccount(alice)).rejects.toBeInstanceOf(
+        ServiceUnavailableException,
+      );
+      expect(audit.finish).toHaveBeenCalledWith('audit-1', 'failed', {
+        error: 'unavailable',
+        completed: [
+          'teamsLocked',
+          'personalLocked',
+          'billingCancelled',
+          'teamDocsDeleted',
+          'teamDataDeleted',
+        ],
+      });
+    });
+
+    it('changes nothing when the audit entry cannot be written (503)', async () => {
+      audit.begin.mockRejectedValueOnce(new Error('firestore down'));
+
+      await expect(service.deleteAccount(alice)).rejects.toBeInstanceOf(
+        ServiceUnavailableException,
+      );
+      expect(calls).toEqual([]);
+      expect(audit.finish).not.toHaveBeenCalled();
+    });
+
+    it('is not audit-logged when refused up front', async () => {
+      repo.listMemberships.mockResolvedValue([
+        membership({ teamId: 't1', role: 'owner' }),
+      ]);
+
+      await expect(service.deleteAccount(alice)).rejects.toBeInstanceOf(
+        ConflictException,
+      );
+      expect(audit.begin).not.toHaveBeenCalled();
+    });
+
+    it('still deletes when marking the entry applied fails', async () => {
+      audit.finish.mockRejectedValueOnce(new Error('firestore down'));
+
+      await expect(service.deleteAccount(alice)).resolves.toBeUndefined();
+      expect(identity.deleteUser).toHaveBeenCalledWith('alice');
     });
 
     it('is refused in an impersonated session', async () => {
