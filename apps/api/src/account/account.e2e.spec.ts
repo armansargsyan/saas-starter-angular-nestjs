@@ -16,6 +16,7 @@ import type {
   ProfileResponse,
 } from '@saas-starter/shared';
 import { configureApp } from '../app/configure-app';
+import { AuditLogRepository } from '../audit/audit-log.repository';
 import { FirebaseAuthGuard } from '../auth/firebase-auth.guard';
 import { BillingProvider } from '../billing/billing.provider';
 import { BillingRepository } from '../billing/billing.repository';
@@ -93,6 +94,11 @@ const billing = {
   expireOpenCheckoutSessions: vi.fn(),
 };
 
+const audit = {
+  begin: vi.fn(async () => 'audit-1'),
+  finish: vi.fn(async () => undefined),
+};
+
 @Global()
 @Module({
   providers: [
@@ -136,6 +142,8 @@ describe('account api', () => {
       .useValue(repo)
       .overrideProvider(BillingProvider)
       .useValue(billing)
+      .overrideProvider(AuditLogRepository)
+      .useValue(audit)
       // The rest of BillingModule is never reached: no Stripe client, no Firestore.
       .overrideProvider(STRIPE_CLIENT)
       .useValue({})
@@ -192,6 +200,18 @@ describe('account api', () => {
 
       expect(billing.cancelAllSubscriptions).toHaveBeenCalledWith('cus_alice');
       expect(identity.deleteUser).toHaveBeenCalledWith('alice');
+      expect(audit.begin).toHaveBeenCalledWith(
+        expect.objectContaining({
+          actorUid: 'alice',
+          action: 'account.delete',
+          targetUid: 'alice',
+        }),
+      );
+      expect(audit.finish).toHaveBeenCalledWith(
+        'audit-1',
+        'applied',
+        expect.anything(),
+      );
       expect([...repo.workspaces]).toEqual(['bob']);
       expect([...repo.profiles.keys()]).toEqual(['bob']);
 

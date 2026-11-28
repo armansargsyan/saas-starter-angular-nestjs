@@ -27,7 +27,7 @@ Links, usage counters and the subscription hang off the workspace. This keeps pl
 | `retiredCodes/{code}`                  | workspaceId, retiredAt                                                                                                                                                             | Codes of deleted links: never reissued, so shared links can't be hijacked         |
 | `subscriptions/{stripeSubscriptionId}` | workspaceId, plan, status, amount, currency, interval, currentPeriodEnd, updatedAt                                                                                                 | Mirror used for admin revenue stats (MRR)                                         |
 | `stripeEvents/{eventId}`               | type, processedAt                                                                                                                                                                  | Webhook idempotency                                                               |
-| `auditLog/{autoId}`                    | actorUid, action, targetUid, at, meta                                                                                                                                              | Admin actions (ban, impersonate, role changes)                                    |
+| `auditLog/{autoId}`                    | actorUid, action, targetUid, at, meta                                                                                                                                              | Admin actions (ban, impersonate, role changes) and account deletions              |
 
 **Indexes:** `links` by (workspaceId, createdAt desc); `members` collection group by uid (to list "my teams"); `subscriptions` by status.
 

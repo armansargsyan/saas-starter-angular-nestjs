@@ -2,7 +2,14 @@ import { Inject, Injectable } from '@nestjs/common';
 import { FieldValue, type Firestore } from 'firebase-admin/firestore';
 import { FIRESTORE } from '../firebase/firebase.tokens';
 
-export type AuditAction = 'user.ban' | 'user.unban' | 'user.impersonate';
+/** `role.*` are written by the grant-admin CLI script. */
+export type AuditAction =
+  | 'user.ban'
+  | 'user.unban'
+  | 'user.impersonate'
+  | 'account.delete'
+  | 'role.grant'
+  | 'role.revoke';
 
 export interface AuditEntry {
   actorUid: string;
@@ -12,8 +19,10 @@ export interface AuditEntry {
 }
 
 /**
- * `auditLog/{id}`. Entries are written as `pending` before the action and
- * marked `applied` or `failed` after, so no admin action goes unrecorded.
+ * `auditLog/{id}`: admin actions and account deletions (the grant-admin
+ * script writes its `role.*` entries itself, the same way). Entries are written
+ * as `pending` before the action and marked `applied` or `failed` after, so
+ * no such action goes unrecorded.
  */
 export abstract class AuditLogRepository {
   abstract begin(entry: AuditEntry): Promise<string>;

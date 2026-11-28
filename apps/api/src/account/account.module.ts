@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { AuditModule } from '../audit/audit.module';
 import { BillingModule } from '../billing/billing.module';
 import { Clock } from '../common/clock';
 import { RateLimitModule } from '../common/rate-limit.module';
@@ -10,7 +11,7 @@ import {
 import { AccountService } from './account.service';
 
 @Module({
-  imports: [BillingModule, RateLimitModule],
+  imports: [AuditModule, BillingModule, RateLimitModule],
   controllers: [AccountController],
   providers: [
     AccountService,
