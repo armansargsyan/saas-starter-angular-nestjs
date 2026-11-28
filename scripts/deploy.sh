@@ -15,12 +15,14 @@ usage() {
 Usage: scripts/deploy.sh <setup|deploy|webhook> [--dry-run]
 
   setup    One time, safe to re-run: enable APIs, create the Firestore database,
-           the Artifact Registry repo, the runtime and Cloud Build service
-           accounts with their roles, the build source bucket, and the Stripe
+           the Artifact Registry repo, the runtime, Cloud Build, demo reset
+           and Scheduler service accounts with their roles, the build source bucket, and the Stripe
            secrets in Secret Manager (typed at a hidden prompt and piped on
            stdin, never echoed or passed as arguments).
-  deploy   Build with Nx, build and push the api image, deploy Cloud Run, then
-           Firestore rules/indexes and Hosting.
+  deploy   Build with Nx, build and push the api image, deploy Cloud Run (the
+           api service and the demo reset job, with its daily Cloud Scheduler
+           trigger when DEMO_ENABLED=true), then Firestore rules/indexes and
+           Hosting.
   webhook  Print how to register the Stripe test-mode webhook for this deploy.
 
   --dry-run  Print every command instead of running it (no cloud access).
@@ -30,10 +32,16 @@ Environment:
   APP_URL            public origin (default: https://$PROJECT_ID.web.app)
   STRIPE_PRICE_PRO   required for deploy: price_… of the Pro plan (test mode)
   STRIPE_PRICE_TEAM  required for deploy: price_… of the Team plan (test mode)
-  DEMO_ENABLED       true: one-click demo sign-in (seed it first; default: false)
+  DEMO_ENABLED       true: one-click demo sign-in and its daily reset
+                     (seed it first; default: false, which pauses the reset)
+  DEMO_RESET_SCHEDULE   cron for the demo reset (default: "0 4 * * *")
+  DEMO_RESET_TIME_ZONE  its time zone (default: Etc/UTC)
   REPOSITORY         Artifact Registry repository (default: saas-starter)
   RUNTIME_SA_NAME    runtime service account id (default: saas-starter-api)
   BUILD_SA_NAME      Cloud Build service account id (default: saas-starter-build)
+  SCHEDULER_SA_NAME  Cloud Scheduler service account id (default: saas-starter-scheduler)
+  DEMO_SA_NAME       demo reset job service account id (default: saas-starter-demo-reset)
+  DEMO_JOB           Cloud Run job + Scheduler job id (default: <service>-demo-reset)
   BUILD_BUCKET       bucket for Cloud Build sources (default: $PROJECT_ID-build-source)
   MAX_INSTANCES      Cloud Run max instances, a cost cap (default: 2)
   TRUST_PROXY_HOPS   proxies in front of the api (default: 2, see README)
@@ -129,6 +137,15 @@ BUILD_BUCKET="${BUILD_BUCKET:-${PROJECT_ID}-build-source}"
 MAX_INSTANCES="${MAX_INSTANCES:-2}"
 TRUST_PROXY_HOPS="${TRUST_PROXY_HOPS:-2}"
 BUILDER="${BUILDER:-cloud-build}"
+# The daily demo reset: a Cloud Run Job (same image, `node seed-demo.js`)
+# started by Cloud Scheduler, which calls the Run API as its own account.
+DEMO_JOB="${DEMO_JOB:-${SERVICE}-demo-reset}"
+SCHEDULER_SA_NAME="${SCHEDULER_SA_NAME:-saas-starter-scheduler}"
+SCHEDULER_SA="${SCHEDULER_SA_NAME}@${PROJECT_ID}.iam.gserviceaccount.com"
+DEMO_SA_NAME="${DEMO_SA_NAME:-saas-starter-demo-reset}"
+DEMO_SA="${DEMO_SA_NAME}@${PROJECT_ID}.iam.gserviceaccount.com"
+DEMO_RESET_SCHEDULE="${DEMO_RESET_SCHEDULE:-0 4 * * *}"
+DEMO_RESET_TIME_ZONE="${DEMO_RESET_TIME_ZONE:-Etc/UTC}"
 
 # Scratch space for generated files, removed on any exit (including errors).
 WORK_DIR="$(mktemp -d)"
@@ -157,7 +174,8 @@ Artifact repo:    ${REGION}-docker.pkg.dev/${PROJECT_ID}/${REPOSITORY}
 Cloud Build:      runs as $BUILD_SA, source in gs://$BUILD_BUCKET
 App URL:          $APP_URL
 Stripe webhook:   $WEBHOOK_URL (API version $STRIPE_API_VERSION)
-Dry run:         $([[ "$DRY_RUN" == 1 ]] && echo yes || echo no)
+Demo reset:       job $DEMO_JOB (runs as $DEMO_SA), "$DEMO_RESET_SCHEDULE" ($DEMO_RESET_TIME_ZONE), started as $SCHEDULER_SA
+Dry run:          $([[ "$DRY_RUN" == 1 ]] && echo yes || echo no)
 EOF
 }
 
@@ -242,6 +260,17 @@ grant_secret_access() {
     --condition=None --quiet
 }
 
+# Creates a service account unless it exists.
+ensure_service_account() {
+  local email="$1" name="$2" display="$3"
+  if [[ "$DRY_RUN" == 1 ]] ||
+    ! gcloud iam service-accounts describe "$email" --project="$PROJECT_ID" >/dev/null 2>&1; then
+    run gcloud iam service-accounts create "$name" --project="$PROJECT_ID" --display-name="$display"
+  else
+    echo "$email exists"
+  fi
+}
+
 cmd_setup() {
   require_cmd gcloud "https://cloud.google.com/sdk/docs/install"
 
@@ -249,7 +278,7 @@ cmd_setup() {
   run gcloud services enable --project="$PROJECT_ID" \
     run.googleapis.com artifactregistry.googleapis.com cloudbuild.googleapis.com \
     storage.googleapis.com secretmanager.googleapis.com iam.googleapis.com \
-    iamcredentials.googleapis.com \
+    iamcredentials.googleapis.com cloudscheduler.googleapis.com \
     firestore.googleapis.com firebasehosting.googleapis.com identitytoolkit.googleapis.com
 
   log "Firestore database ($FIRESTORE_LOCATION)"
@@ -280,13 +309,7 @@ EOF
     --location="$REGION" --project="$PROJECT_ID" --policy="$policy" --no-dry-run --quiet
 
   log "Runtime service account $RUNTIME_SA"
-  if [[ "$DRY_RUN" == 1 ]] ||
-    ! gcloud iam service-accounts describe "$RUNTIME_SA" --project="$PROJECT_ID" >/dev/null 2>&1; then
-    run gcloud iam service-accounts create "$RUNTIME_SA_NAME" --project="$PROJECT_ID" \
-      --display-name="saas-starter api (Cloud Run)"
-  else
-    echo "exists"
-  fi
+  ensure_service_account "$RUNTIME_SA" "$RUNTIME_SA_NAME" "saas-starter api (Cloud Run)"
   # Firestore read/write and Firebase Auth admin (verify tokens, claims, bans).
   local role
   for role in roles/datastore.user roles/firebaseauth.admin; do
@@ -303,13 +326,7 @@ EOF
   # A dedicated account instead of the shared Compute Engine default one, with
   # only what the build needs: read its source bucket, push to this one
   # repository, and write logs (the build config logs to Cloud Logging only).
-  if [[ "$DRY_RUN" == 1 ]] ||
-    ! gcloud iam service-accounts describe "$BUILD_SA" --project="$PROJECT_ID" >/dev/null 2>&1; then
-    run gcloud iam service-accounts create "$BUILD_SA_NAME" --project="$PROJECT_ID" \
-      --display-name="saas-starter image builds (Cloud Build)"
-  else
-    echo "exists"
-  fi
+  ensure_service_account "$BUILD_SA" "$BUILD_SA_NAME" "saas-starter image builds (Cloud Build)"
   if [[ "$DRY_RUN" == 1 ]] ||
     ! gcloud storage buckets describe "gs://${BUILD_BUCKET}" --project="$PROJECT_ID" >/dev/null 2>&1; then
     run gcloud storage buckets create "gs://${BUILD_BUCKET}" --project="$PROJECT_ID" \
@@ -330,6 +347,18 @@ EOF
   run gcloud projects add-iam-policy-binding "$PROJECT_ID" \
     --member="serviceAccount:${BUILD_SA}" --role=roles/logging.logWriter --condition=None --quiet
 
+  log "Demo reset service accounts"
+  # The job runs as its own account with only what the seed needs (Firestore
+  # and Firebase Auth admin; no Stripe secrets, no token signing). The
+  # scheduler account only starts that job (roles/run.invoker on the one job,
+  # granted by deploy once the job exists).
+  ensure_service_account "$DEMO_SA" "$DEMO_SA_NAME" "saas-starter demo reset (Cloud Run job)"
+  for role in roles/datastore.user roles/firebaseauth.admin; do
+    run gcloud projects add-iam-policy-binding "$PROJECT_ID" \
+      --member="serviceAccount:${DEMO_SA}" --role="$role" --condition=None --quiet
+  done
+  ensure_service_account "$SCHEDULER_SA" "$SCHEDULER_SA_NAME" "saas-starter demo reset trigger (Cloud Scheduler)"
+
   log "Stripe secrets (test mode)"
   ensure_secret "$SECRET_STRIPE_KEY" "sk_test_" "the Stripe test secret key"
   print_webhook_steps
@@ -341,6 +370,58 @@ EOF
 }
 
 # ── deploy ────────────────────────────────────────────────────
+# The demo reset: a Cloud Run Job from the api image that runs the bundled
+# seed (dist/apps/api/seed-demo.js), and a Cloud Scheduler job that starts
+# it daily through the Run API. With DEMO_ENABLED=false the job is still
+# deployed (harmless, it only runs when started) but the schedule is paused.
+# Pause and resume fail unless the job is ENABLED / PAUSED, so the current
+# state decides what runs.
+deploy_demo_reset() {
+  local image="$1"
+  log "Deploying Cloud Run job $DEMO_JOB (demo reset)"
+  run gcloud run jobs deploy "$DEMO_JOB" --project="$PROJECT_ID" --region="$REGION" \
+    --image="$image" \
+    --service-account="$DEMO_SA" \
+    --command=node --args=--enable-source-maps,seed-demo.js,--confirm \
+    --set-env-vars="NODE_ENV=production,FIREBASE_PROJECT_ID=${PROJECT_ID}" \
+    --cpu=1 --memory=512Mi --tasks=1 --max-retries=1 --task-timeout=10m \
+    --quiet
+  run gcloud run jobs add-iam-policy-binding "$DEMO_JOB" --project="$PROJECT_ID" \
+    --region="$REGION" --member="serviceAccount:${SCHEDULER_SA}" \
+    --role=roles/run.invoker --quiet
+
+  log "Cloud Scheduler job $DEMO_JOB"
+  # Empty when the job doesn't exist (or in a dry run).
+  local state=""
+  if [[ "$DRY_RUN" != 1 ]]; then
+    state="$(gcloud scheduler jobs describe "$DEMO_JOB" --location="$REGION" \
+      --project="$PROJECT_ID" --format='value(state)' 2>/dev/null)" || state=""
+  fi
+  if [[ "$DEMO_ENABLED" != true ]]; then
+    if [[ "$state" == ENABLED ]]; then
+      run gcloud scheduler jobs pause "$DEMO_JOB" --location="$REGION" --project="$PROJECT_ID" --quiet
+    else
+      echo "DEMO_ENABLED is not true: schedule ${state:-not created}"
+    fi
+    return 0
+  fi
+  local verb=create
+  [[ -n "$state" ]] && verb=update
+  run gcloud scheduler jobs "$verb" http "$DEMO_JOB" --location="$REGION" --project="$PROJECT_ID" \
+    --schedule="$DEMO_RESET_SCHEDULE" --time-zone="$DEMO_RESET_TIME_ZONE" \
+    --uri="https://run.googleapis.com/v2/projects/${PROJECT_ID}/locations/${REGION}/jobs/${DEMO_JOB}:run" \
+    --http-method=POST \
+    --oauth-service-account-email="$SCHEDULER_SA" \
+    --oauth-token-scope=https://www.googleapis.com/auth/cloud-platform \
+    --attempt-deadline=60s --max-retry-attempts=2 \
+    --description="Resets the shared demo account daily (saas-starter)" \
+    --quiet
+  if [[ "$state" == PAUSED ]]; then
+    run gcloud scheduler jobs resume "$DEMO_JOB" --location="$REGION" --project="$PROJECT_ID" --quiet
+  fi
+  return 0
+}
+
 cmd_deploy() {
   require_cmd node "https://nodejs.org"
   require_cmd gcloud "https://cloud.google.com/sdk/docs/install"
@@ -359,6 +440,10 @@ cmd_deploy() {
     for name in "$SECRET_STRIPE_KEY" "$SECRET_STRIPE_WEBHOOK"; do
       secret_has_version "$name" ||
         die "secret $name has no value in $PROJECT_ID; run: PROJECT_ID=$PROJECT_ID scripts/deploy.sh setup"
+    done
+    for name in "$DEMO_SA" "$SCHEDULER_SA"; do
+      gcloud iam service-accounts describe "$name" --project="$PROJECT_ID" >/dev/null 2>&1 ||
+        die "service account $name is missing (new in this version); run: PROJECT_ID=$PROJECT_ID scripts/deploy.sh setup"
     done
   fi
 
@@ -410,6 +495,8 @@ cmd_deploy() {
     --set-env-vars="NODE_ENV=production,APP_URL=${APP_URL},FIREBASE_PROJECT_ID=${PROJECT_ID},TRUST_PROXY_HOPS=${TRUST_PROXY_HOPS},STRIPE_PRICE_PRO=${STRIPE_PRICE_PRO},STRIPE_PRICE_TEAM=${STRIPE_PRICE_TEAM},DEMO_ENABLED=${DEMO_ENABLED}" \
     --set-secrets="STRIPE_SECRET_KEY=${SECRET_STRIPE_KEY}:latest,STRIPE_WEBHOOK_SECRET=${SECRET_STRIPE_WEBHOOK}:latest" \
     --quiet
+
+  deploy_demo_reset "$image"
 
   log "Deploying Firestore rules, indexes and Hosting"
   run firebase deploy --project="$PROJECT_ID" --non-interactive \

@@ -31,6 +31,11 @@ export default {
       target: 'node',
       compiler: 'tsc',
       main: './src/main.ts',
+      // seed-demo.js: the daily demo reset, run by a Cloud Run Job from the
+      // same image (scripts/deploy.sh).
+      additionalEntryPoints: [
+        { entryName: 'seed-demo', entryPath: './src/seed-demo.ts' },
+      ],
       tsConfig: './tsconfig.app.json',
       assets: ['./src/assets'],
       optimization: false,
