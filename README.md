@@ -1,30 +1,181 @@
 # SaaS Starter (Angular + NestJS)
 
-A production-style SaaS starter (auth, roles, Stripe subscriptions, teams, admin panel), with a link shortener with analytics as its demo app.
+[![CI](https://github.com/armansargsyan/saas-starter-angular-nestjs/actions/workflows/ci.yml/badge.svg)](https://github.com/armansargsyan/saas-starter-angular-nestjs/actions/workflows/ci.yml)
 
-**Status:** in progress.
+A production-style SaaS starter: auth, roles, Stripe subscriptions, teams and an admin panel, all working end to end. Its demo app is a link shortener with click analytics.
+
+**Live demo:** not deployed yet. Once it is, the link goes here, with "Try the live demo" (one click, no sign-up). Until then, [run it locally](#quick-start) in a few minutes against the Firebase emulators, with the same demo data.
+
+![Landing page](docs/screenshots/landing.png)
+
+## Screenshots
+
+| Dashboard                                                      | Link analytics                                                                           |
+| -------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| ![Links dashboard](docs/screenshots/dashboard.png)             | ![Analytics for one link](docs/screenshots/analytics.png)                                |
+| **Billing** (team on the Team plan)                            | **Admin panel**                                                                          |
+| ![Billing page](docs/screenshots/billing.png)                  | ![Admin panel](docs/screenshots/admin.png)                                               |
+| **Dark mode**                                                  | **Mobile (390px)**                                                                       |
+| ![Analytics in dark mode](docs/screenshots/analytics-dark.png) | <img src="docs/screenshots/dashboard-mobile.png" alt="Dashboard on a phone" width="260"> |
+
+Screenshots are generated from the seeded demo data against the local emulators. For the admin shot, a few sample customers and subscriptions were added by hand.
+
+## Features
+
+- **Auth:** email/password with verification and password reset, and Google sign-in (Firebase Auth). Every api route needs an ID token unless it's marked public.
+- **Roles:** `admin` from a Firebase custom claim, set only server-side (`npx nx grant-admin api -- <email>`).
+- **Plans and limits:** Free, Pro and Team, defined once in `libs/shared` and enforced by the api in a transaction.
+- **Stripe billing (test mode):** Checkout, customer portal and invoices. The plan comes only from signature-verified webhooks.
+- **Teams:** owner/admin/member roles, invite links (only a hash of the token is stored), a workspace switcher, and seats limited by the plan.
+- **Link shortener:** custom or random codes, and 302 redirects that record the referrer host, country and device (never the IP). Bots are counted separately, and clicks pre-aggregated per day.
+- **Analytics:** clicks per day (an accessible chart, with a table view), top referrers and countries, and devices over 7, 30 or 90 days.
+- **Admin panel:**
+  - MRR, live subscriptions and signups per day.
+  - User search, ban/unban, and impersonation (read-only, 30 minutes).
+  - Every ban, unban and impersonation is audit-logged.
+- **Account settings:** profile and theme, and account deletion (needs a recent sign-in; cancels the subscriptions and deletes the data).
+- **Demo account:** one-click "Try the live demo" with 90 days of seeded analytics. It's locked down so a shared account can't be abused.
+- **Polish:**
+  - Works from 375px up, with light and dark themes.
+  - Loading, empty and error states on every page.
+  - Audited by hand with axe (WCAG A/AA, no violations) and for visible keyboard focus.
+  - Bundle budgets enforced in the build.
+
+## Architecture
+
+```mermaid
+flowchart LR
+  browser["Browser<br/>Angular 22 (zoneless, signals)"]
+  subgraph firebase["Firebase / Google Cloud"]
+    hosting["Firebase Hosting<br/>static app + rewrites"]
+    run["Cloud Run<br/>NestJS 11 api"]
+    auth["Firebase Auth"]
+    firestore[("Firestore")]
+    secrets["Secret Manager"]
+  end
+  stripe["Stripe<br/>(test mode)"]
+
+  browser -- "app, /api/**, /r/**" --> hosting
+  hosting -- "/api/**, /r/** (same origin)" --> run
+  browser -- "sign-in (ID tokens)" --> auth
+  run -- "verify tokens, custom claims (Admin SDK)" --> auth
+  run -- "all reads and writes (rules deny clients)" --> firestore
+  run -- "Checkout, portal, invoices" --> stripe
+  stripe -- "signed webhooks" --> run
+  secrets -. "Stripe keys" .-> run
+```
+
+- **One origin:** Hosting serves the Angular build and rewrites `/api/**` and short links (`/r/**`) to Cloud Run, so there's no CORS.
+- **The api owns all data:** Firestore rules deny every client read and write. The web app talks only to the api and to Firebase Auth.
+- **Shared contracts:** request/response types, plans and error codes live in `libs/shared`, used by both apps. Nx module-boundary rules stop the apps importing each other.
+- **Swappable providers:** Firebase Admin and Stripe sit behind injectable interfaces, so tests run without the network.
+
+The data model, plan enforcement and Stripe design are in [docs/PLAN.md](docs/PLAN.md).
+
+### Stripe flow
+
+```mermaid
+sequenceDiagram
+  actor U as User
+  participant W as Web app
+  participant A as api (Cloud Run)
+  participant S as Stripe
+  participant F as Firestore
+
+  U->>W: Upgrade to Pro
+  W->>A: POST /api/billing/checkout { workspaceId, plan }
+  A->>A: caller owns the workspace, no live subscription
+  A->>S: create customer (once) + Checkout Session
+  A-->>W: { url }
+  W->>S: redirect to Stripe Checkout
+  U->>S: pay with 4242 4242 4242 4242
+  S-->>W: redirect back to /billing
+  S->>A: webhook (checkout.session.completed, customer.subscription.*)
+  A->>A: verify Stripe-Signature against the raw body, skip duplicate event ids
+  A->>S: re-fetch the subscription (never trust the event payload)
+  A->>F: write workspace.plan + subscriptions/{id}
+  W->>A: GET /api/usage, /api/billing/subscription
+  A-->>W: Pro plan, unlimited links
+```
+
+The client never sets the plan. The api enforces limits from the record the webhook wrote. Upgrading from Free goes through Checkout, and the customer portal handles cancellation and payment methods.
+
+## Quick start
+
+Requires Node 24, the [Firebase CLI](https://firebase.google.com/docs/cli) and Java 21+ (for the emulators). No Stripe account is needed to look around, and nothing reaches a real Firebase project: with the emulator hosts set, the project id only names the emulators' data.
+
+```sh
+npm ci
+cp .env.example .env
+```
+
+Fill in `.env` for the emulators (every value here is a local placeholder):
+
+```sh
+APP_URL=http://localhost:4200
+FIREBASE_PROJECT_ID=saas-starter-demo-as        # the id in .firebaserc
+FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:9099
+FIRESTORE_EMULATOR_HOST=127.0.0.1:8080
+DEMO_ENABLED=true
+# Billing needs real test-mode values (see "Stripe test mode" below); for
+# browsing, any well-formed placeholders let the api boot:
+STRIPE_SECRET_KEY=sk_test_placeholder
+STRIPE_WEBHOOK_SECRET=whsec_placeholder
+STRIPE_PRICE_PRO=price_placeholder_pro
+STRIPE_PRICE_TEAM=price_placeholder_team
+```
+
+Then, in three terminals:
+
+```sh
+npm run emulators                       # Auth :9099, Firestore :8080, UI :4000
+npm run firebase:web-config:emulator && npx nx seed-demo api   # demo account + data
+npm start                               # api :3000, web http://localhost:4200
+```
+
+Open http://localhost:4200 and click **Try the live demo**, or sign up with any email. Short links (`/r/<code>`) work too: the dev server proxies them to the api.
+
+- **Verification emails** aren't sent: their links are listed by the Auth emulator (see [Firebase](#firebase)).
+- **Admin:** verify your email first, then run `npx nx grant-admin api -- <your email>` and sign in again.
+- **Emulator data isn't kept:** after restarting `npm run emulators`, run `npx nx seed-demo api` again.
+
+### Stripe test mode
+
+Billing needs a free Stripe account in **test mode** and the [Stripe CLI](https://docs.stripe.com/stripe-cli). The setup (prices, webhook forwarding) is under [Billing](#billing-stripe-test-mode-only). Then pay at checkout with:
+
+| Card number           | What happens                      |
+| --------------------- | --------------------------------- |
+| `4242 4242 4242 4242` | Succeeds                          |
+| `4000 0025 0000 3155` | Asks for 3D Secure authentication |
+| `4000 0000 0000 9995` | Declined (insufficient funds)     |
+
+Use any future expiry date, any CVC and any postal code. The api refuses live keys (`sk_live_…`) at startup.
+
+## Tests and checks
+
+```sh
+npx nx run-many -t lint test build     # everything
+npx nx test-firestore api              # repository specs against the Firestore emulator
+npx nx format:check
+```
+
+CI (`.github/workflows/ci.yml`) runs on pull requests and on pushes to `main`: `nx affected -t lint test build`, the format check, and the Firestore emulator specs.
+
+- **web:** Vitest + TestBed (zoneless), with fake Auth and `HttpTestingController`.
+- **api:** Vitest + `@nestjs/testing`. The e2e specs boot the real Nest app over HTTP with fake providers, and the repository specs run against the Firestore emulator.
+- **shared:** plain Vitest.
+- External services (Firebase, Stripe) are always mocked: no test touches the network.
 
 ## Stack
 
 - **Nx 24** monorepo (npm, integrated layout)
-- **web:** Angular 22 (standalone, signals, zoneless, esbuild), Tailwind v4, spartan/ui
-- **api:** NestJS 11 (native ES modules)
-- **libs/shared:** types and DTOs shared by both apps
+- **web** (`apps/web`): Angular 22 (standalone, signals, zoneless, esbuild), Tailwind v4, spartan/ui
+- **api** (`apps/api`): NestJS 11 (native ES modules), Firebase Admin, Stripe
+- **shared** (`libs/shared`): types, plans, DTO schemas (zod) and error codes shared by both apps
+- **Infra:** Firebase Hosting, Cloud Run, Firestore, Firebase Auth, Secret Manager, Cloud Build
 - **Tests:** Vitest everywhere
-- **Planned:** Firebase Auth + Firestore, Stripe (test mode)
 
-The architecture plan will live in `docs/PLAN.md`.
-
-## Run locally
-
-Requires Node 24.
-
-```sh
-npm ci
-cp .env.example .env                   # fill in; the api refuses to boot on invalid config
-npm start                              # api on :3000, web on :4200 (proxies /api)
-npx nx run-many -t lint test build     # all checks
-```
+## Reference
 
 ### Firebase
 
