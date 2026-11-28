@@ -7,7 +7,7 @@ import {
   NotFoundException,
   ServiceUnavailableException,
 } from '@nestjs/common';
-import { PLANS } from '@saas-starter/shared';
+import { DEMO_WORKSPACE_IDS, isDemoTarget, PLANS } from '@saas-starter/shared';
 import type {
   ApiErrorBody,
   Link,
@@ -23,6 +23,7 @@ import type { z } from 'zod';
 import type { AuthUser } from '../auth/auth-user';
 import { Clock } from '../common/clock';
 import { AppConfigService } from '../config/app-config.service';
+import { assertDemoRoom, assertDemoTarget } from '../demo/demo-guard';
 import { WorkspaceAccessService } from '../workspaces/workspace-access.service';
 import { deviceType, referrerHost, utcDay } from './click-info';
 import { ClickLimiter } from './click-limiter';
@@ -72,6 +73,10 @@ export class LinksService {
   ): Promise<Link> {
     await this.access.assertAccess(user, workspaceId);
     this.assertNotSelfLink(body.targetUrl);
+    assertDemoTarget(workspaceId, body.targetUrl);
+    await assertDemoRoom(workspaceId, () =>
+      this.links.countByWorkspace(workspaceId),
+    );
 
     const newLink = {
       workspaceId,
@@ -162,8 +167,11 @@ export class LinksService {
     code: string,
     body: z.output<typeof updateLinkSchema>,
   ): Promise<Link> {
-    await this.getAccessible(user, code);
-    if (body.targetUrl) this.assertNotSelfLink(body.targetUrl);
+    const link = await this.getAccessible(user, code);
+    if (body.targetUrl) {
+      this.assertNotSelfLink(body.targetUrl);
+      assertDemoTarget(link.workspaceId, body.targetUrl);
+    }
 
     const updated = await this.links.update(code, {
       targetUrl: body.targetUrl,
@@ -233,6 +241,13 @@ export class LinksService {
     if (!isPlausibleCode(req.code)) return null;
     const link = await this.links.get(req.code);
     if (!link) return null;
+    // Belt and braces: demo links only ever lead to example domains.
+    if (
+      DEMO_WORKSPACE_IDS.includes(link.workspaceId) &&
+      !isDemoTarget(link.targetUrl)
+    ) {
+      return null;
+    }
 
     if (req.countClick && this.clickLimiter.allow(req.ip, req.code)) {
       const at = this.clock.now();

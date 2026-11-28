@@ -6,6 +6,7 @@ import {
   Logger,
   ServiceUnavailableException,
 } from '@nestjs/common';
+import { DEMO_UID } from '@saas-starter/shared';
 import type { AuditLogRepository } from '../audit/audit-log.repository';
 import { AuditTrail } from '../audit/audit-trail';
 import type { AuthUser } from '../auth/auth-user';
@@ -378,6 +379,19 @@ describe('AccountService', () => {
       expect(identity.deleteUser).toHaveBeenCalledWith('alice');
     });
 
+    it('is refused for the shared demo account, even with an old sign-in', async () => {
+      const err = await service
+        .deleteAccount({ ...alice, uid: DEMO_UID, authTime: minutesAgo(60) })
+        .catch((e: unknown) => e);
+
+      expect(err).toBeInstanceOf(ForbiddenException);
+      expect((err as ForbiddenException).getResponse()).toMatchObject({
+        code: 'demo_account',
+      });
+      expect(repo.listMemberships).not.toHaveBeenCalled();
+      expect(audit.begin).not.toHaveBeenCalled();
+    });
+
     it('is refused in an impersonated session', async () => {
       await expect(
         service.deleteAccount({ ...alice, impersonatedBy: 'admin-1' }),
@@ -416,6 +430,16 @@ describe('AccountService', () => {
       await expect(
         service.updateProfile(
           { ...alice, impersonatedBy: 'admin-1' },
+          { displayName: 'x' },
+        ),
+      ).rejects.toBeInstanceOf(ForbiddenException);
+      expect(identity.updateProfile).not.toHaveBeenCalled();
+    });
+
+    it('is refused for the shared demo account', async () => {
+      await expect(
+        service.updateProfile(
+          { ...alice, uid: DEMO_UID },
           { displayName: 'x' },
         ),
       ).rejects.toBeInstanceOf(ForbiddenException);

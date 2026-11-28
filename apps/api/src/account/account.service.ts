@@ -19,6 +19,7 @@ import { AuditTrail } from '../audit/audit-trail';
 import type { AuthUser } from '../auth/auth-user';
 import { BillingProvider } from '../billing/billing.provider';
 import { Clock } from '../common/clock';
+import { refuseForDemo } from '../demo/demo-guard';
 import { IdentityProvider } from '../firebase/identity.provider';
 import {
   AccountRepository,
@@ -56,6 +57,7 @@ export class AccountService {
     patch: ProfilePatch,
   ): Promise<ProfileResponse> {
     assertNotImpersonated(user);
+    refuseForDemo(user, 'Changing the profile');
     const fields: { displayName?: string | null; photoURL?: string | null } = {
       ...(patch.displayName !== undefined && {
         displayName: patch.displayName,
@@ -117,6 +119,9 @@ export class AccountService {
    */
   async deleteAccount(user: AuthUser): Promise<void> {
     assertNotImpersonated(user);
+    // Before the recent-login check: the demo has no password or Google
+    // account to sign in again with.
+    refuseForDemo(user, 'Deleting the account');
     const now = this.clock.now();
     if (now.getTime() - user.authTime.getTime() > RECENT_LOGIN_MAX_MS) {
       const body: ApiErrorBody<'requires_recent_login'> = {

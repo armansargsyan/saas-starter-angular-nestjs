@@ -41,6 +41,11 @@ export class AppConfigService {
     return this.get('TRUST_PROXY_HOPS');
   }
 
+  /** Whether the one-click demo sign-in is on. */
+  get demoEnabled(): boolean {
+    return this.get('DEMO_ENABLED');
+  }
+
   get firebase(): FirebaseConfig {
     return { projectId: this.get('FIREBASE_PROJECT_ID') };
   }

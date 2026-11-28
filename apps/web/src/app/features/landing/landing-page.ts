@@ -18,8 +18,10 @@ import { HlmAlertImports } from '@spartan-ng/helm/alert';
 import { HlmButtonImports } from '@spartan-ng/helm/button';
 import { HlmCardImports } from '@spartan-ng/helm/card';
 import { AuthService } from '../../core/auth.service';
+import { DemoService } from '../../core/demo.service';
 import { ACCOUNT_DELETED_STATE } from '../../core/navigation-state';
 import { SiteHeader } from '../../layout/site-header';
+import { DemoButton } from '../auth/demo-button';
 import { PricingTable } from '../pricing/pricing-table';
 
 const FEATURES = [
@@ -65,6 +67,7 @@ const FEATURES = [
     HlmCardImports,
     SiteHeader,
     PricingTable,
+    DemoButton,
   ],
   providers: [
     provideIcons({
@@ -81,6 +84,7 @@ const FEATURES = [
 })
 export class LandingPage {
   protected readonly auth = inject(AuthService);
+  protected readonly demo = inject(DemoService);
   protected readonly features = FEATURES;
   /** Arrived here right after deleting the account (navigation state). */
   protected readonly accountDeleted = signal(

@@ -1,4 +1,4 @@
-import { Component } from '@angular/core';
+import { Component, type WritableSignal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideHttpClient } from '@angular/common/http';
 import { provideHttpClientTesting } from '@angular/common/http/testing';
@@ -9,9 +9,11 @@ import {
 } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
 import { FakeAuth } from '../../../testing/fake-auth';
+import { fakeDemo } from '../../../testing/fake-demo';
 import { settle } from '../../../testing/settle';
 import { AuthService } from '../../core/auth.service';
 import { BillingService } from '../../core/billing.service';
+import { DemoService } from '../../core/demo.service';
 import { LoginPage } from './login-page';
 import { ResetPasswordPage } from './reset-password-page';
 import { SignupPage } from './signup-page';
@@ -52,6 +54,7 @@ describe('auth pages', () => {
         provideHttpClientTesting(),
         { provide: AuthService, useValue: auth },
         { provide: BillingService, useValue: billing },
+        fakeDemo(),
       ],
     });
     harness = await RouterTestingHarness.create();
@@ -80,6 +83,19 @@ describe('auth pages', () => {
   };
 
   describe('login', () => {
+    it('offers the demo only when the api has it on', async () => {
+      await harness.navigateByUrl('/login');
+      expect(q('[data-testid="demo"]')).toBeNull();
+
+      (TestBed.inject(DemoService).enabled as WritableSignal<boolean>).set(
+        true,
+      );
+      await harness.fixture.whenStable();
+      expect(q('[data-testid="demo"]')?.textContent).toContain(
+        'Try the live demo',
+      );
+    });
+
     it('shows field errors, and focuses the first one, instead of submitting', async () => {
       await harness.navigateByUrl('/login');
       await submit();

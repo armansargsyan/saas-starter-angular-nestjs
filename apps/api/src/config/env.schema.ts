@@ -37,6 +37,13 @@ export const envSchema = z.object({
   // the SDK reads *_EMULATOR_HOST itself when the emulators are running.
   FIREBASE_PROJECT_ID: nonEmpty,
 
+  // One-click sign-in to the shared demo account (POST /api/auth/demo). Seed
+  // it first: `npx nx seed-demo api`. Anyone can then use that account.
+  DEMO_ENABLED: z
+    .enum(['true', 'false'], { error: 'must be true or false' })
+    .default('false')
+    .transform((value) => value === 'true'),
+
   // Stripe, test mode only: a live key is rejected outright.
   STRIPE_SECRET_KEY: prefixed('sk_test_', 'test-mode secret key'),
   STRIPE_WEBHOOK_SECRET: prefixed('whsec_', 'webhook signing secret'),

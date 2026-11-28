@@ -19,6 +19,7 @@ import {
 } from '@saas-starter/shared';
 import type { AuthUser } from '../auth/auth-user';
 import { AppConfigService } from '../config/app-config.service';
+import { refuseForDemo } from '../demo/demo-guard';
 import { WorkspaceAccessService } from '../workspaces/workspace-access.service';
 import {
   BillingProvider,
@@ -47,6 +48,7 @@ export class BillingService {
     workspaceId: string,
     plan: PaidPlanId,
   ): Promise<RedirectUrlResponse> {
+    refuseForDemo(user, 'Upgrading');
     const billing = await this.assertOwner(user, workspaceId);
     this.assertNotDeleting(user, workspaceId, billing);
     const personal = workspaceId === user.uid;
@@ -102,6 +104,7 @@ export class BillingService {
     user: AuthUser,
     workspaceId: string,
   ): Promise<RedirectUrlResponse> {
+    refuseForDemo(user, 'Managing billing');
     const billing = await this.assertOwner(user, workspaceId);
     this.assertNotDeleting(user, workspaceId, billing);
     const customerId = billing.stripeCustomerId;

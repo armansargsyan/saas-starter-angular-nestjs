@@ -7,6 +7,7 @@ import {
 } from '@nestjs/common';
 import {
   type ApiErrorBody,
+  DEMO_UID,
   IMPERSONATION_MAX_MINUTES,
 } from '@saas-starter/shared';
 import { Reflector } from '@nestjs/core';
@@ -53,6 +54,14 @@ export class FirebaseAuthGuard implements CanActivate {
       throw new UnauthorizedException('Invalid or expired token');
     }
 
+    // The shared demo account is only ever used through the custom token
+    // POST /api/auth/demo mints. A password or Google sign-in someone added
+    // to it through Firebase directly is refused.
+    const demo = verified.uid === DEMO_UID;
+    if (demo && verified.signInProvider !== 'custom') {
+      throw new UnauthorizedException('Invalid or expired token');
+    }
+
     // Only a non-empty admin uid marks impersonation.
     const impersonatedBy =
       typeof verified.impersonatedBy === 'string' && verified.impersonatedBy
@@ -86,8 +95,9 @@ export class FirebaseAuthGuard implements CanActivate {
       uid: verified.uid,
       email: verified.email ?? null,
       emailVerified: verified.emailVerified,
-      // Never admin while impersonated, even if the target was promoted since.
-      role: impersonating ? 'user' : roleFromClaim(verified.role),
+      // Never admin while impersonated (even if the target was promoted
+      // since), nor as the shared demo account (even if someone promoted it).
+      role: impersonating || demo ? 'user' : roleFromClaim(verified.role),
       tokenIssuedAt: verified.issuedAt,
       authTime: verified.authTime,
       ...(impersonatedBy !== null && { impersonatedBy }),

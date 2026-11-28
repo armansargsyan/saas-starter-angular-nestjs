@@ -17,6 +17,8 @@ export interface VerifiedIdToken {
   impersonatedAt: Date | null;
   /** Custom claim; anything other than `'admin'` is a regular user. */
   role?: unknown;
+  /** How the session started (`firebase.sign_in_provider`), e.g. `custom`, `password`. */
+  signInProvider?: string;
 }
 
 export interface IdentityUser {
@@ -47,10 +49,17 @@ export abstract class IdentityProvider {
     uid: string,
     claims: Record<string, string>,
   ): Promise<string>;
-  /** Sets (or, with null, removes) the profile fields given. */
+  /**
+   * Sets (or, with null, removes) the profile fields given. `email` is only
+   * ever set by the server (repairing the shared demo account).
+   */
   abstract updateProfile(
     uid: string,
-    profile: { displayName?: string | null; photoURL?: string | null },
+    profile: {
+      email?: string;
+      displayName?: string | null;
+      photoURL?: string | null;
+    },
   ): Promise<void>;
   /** Deletes the account; succeeds when it's already gone (idempotent). */
   abstract deleteUser(uid: string): Promise<void>;
@@ -77,6 +86,9 @@ export class FirebaseIdentityProvider extends IdentityProvider {
           : null,
       impersonatedAt: toDateClaim(decoded['impersonatedAt']),
       role: decoded['role'],
+      ...(typeof decoded.firebase?.sign_in_provider === 'string' && {
+        signInProvider: decoded.firebase.sign_in_provider,
+      }),
     };
   }
 
@@ -117,7 +129,11 @@ export class FirebaseIdentityProvider extends IdentityProvider {
 
   async updateProfile(
     uid: string,
-    profile: { displayName?: string | null; photoURL?: string | null },
+    profile: {
+      email?: string;
+      displayName?: string | null;
+      photoURL?: string | null;
+    },
   ): Promise<void> {
     await this.auth.updateUser(uid, profile);
   }

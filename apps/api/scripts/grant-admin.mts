@@ -44,6 +44,12 @@ try {
   }
   throw err;
 }
+// Anyone can sign in to the shared demo account (see seed-demo.mts).
+if (user.uid === 'demo-user' && !revoke) {
+  console.error('Refusing to grant admin to the shared demo account.');
+  process.exit(1);
+}
+
 const providers = user.providerData.map((p) => p.providerId).join(', ');
 console.log(
   `Account ${user.uid} (providers: ${providers || 'none'}, ` +

@@ -11,6 +11,7 @@ import { Global, type INestApplication, Module } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
 import { Test } from '@nestjs/testing';
 import { ThrottlerStorage, ThrottlerStorageService } from '@nestjs/throttler';
+import { DEMO_UID } from '@saas-starter/shared';
 import type {
   CreateInviteResponse,
   Team,
@@ -37,6 +38,8 @@ const identity = {
       email: `${uid}@example.com`,
       emailVerified: flag !== 'unverified',
       issuedAt: new Date(),
+      // The demo account is only accepted through its custom token.
+      signInProvider: 'custom',
     };
   }),
   getUser: vi.fn(),
@@ -201,6 +204,41 @@ describe('teams api', () => {
         (await call('PATCH', `/teams/${id}`, 'carol', { name: 'Nope' })).status,
       ).toBe(403);
       expect(repo.teams.get(id)?.name).toBe('New');
+    });
+  });
+
+  describe('the shared demo account', () => {
+    it('cannot create teams, invite people or join a team (403 demo_account)', async () => {
+      const { body: team } = await call<Team>('POST', '/teams', 'alice', {
+        name: 'Acme',
+      });
+      repo.setPlan(team.id, TEAM_PLAN);
+      const { body: invite } = await call<CreateInviteResponse>(
+        'POST',
+        `/teams/${team.id}/invites`,
+        'alice',
+        { email: `${DEMO_UID}@example.com`, role: 'member' },
+      );
+
+      for (const res of [
+        await call('POST', '/teams', DEMO_UID, { name: 'Spam' }),
+        await call('POST', `/teams/${team.id}/invites`, DEMO_UID, {
+          email: 'someone@example.com',
+          role: 'member',
+        }),
+        await call('POST', '/invites/accept', DEMO_UID, {
+          token: tokenOf(invite),
+        }),
+      ]) {
+        expect(res.status).toBe(403);
+        expect(res.body).toMatchObject({ code: 'demo_account' });
+      }
+      const members = await call<TeamMemberListResponse>(
+        'GET',
+        `/teams/${team.id}/members`,
+        'alice',
+      );
+      expect(members.body.items).toHaveLength(1);
     });
   });
 

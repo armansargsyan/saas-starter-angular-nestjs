@@ -242,6 +242,16 @@ export class AuthService {
   }
 
   /**
+   * Signs in to the shared demo account with a custom token from the api
+   * (POST /api/auth/demo). An ordinary session, unlike impersonation.
+   */
+  async signInWithDemo(customToken: string): Promise<void> {
+    const { mod, auth } = await this.module();
+    const { user } = await mod.signInWithCustomToken(auth, customToken);
+    this.publish(user);
+  }
+
+  /**
    * Opens the Google popup. When the SDK is already loaded, the popup opens
    * synchronously inside the click handler (no await first), so browsers
    * that require a user gesture (Safari) don't block it.
