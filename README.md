@@ -350,7 +350,7 @@ npx nx seed-demo api -- --unban      # also lift an admin's ban on the demo user
 ```
 
 - **What the seed creates:** the demo user (`demo@example.com`, uid `demo-user`, no password) and a teammate, a personal workspace on Free and an "Acme Marketing" team on Team, and 7 links with 90 days of click history (referrers, countries, devices, bots).
-- **Re-running it resets the demo:** links visitors made are deleted (their codes stay retired, so shared URLs can't be reused), extra members and invites go, and sign-in methods or a changed profile on the demo user are undone. Run it on a schedule (e.g. daily) in production.
+- **Re-running it resets the demo:** links visitors made are deleted (their codes stay retired, so shared URLs can't be reused), extra members and invites go, and sign-in methods or a changed profile on the demo user are undone. In production it runs daily on its own (see Deploy: the demo reset job).
 - **It never touches real users:** only the demo's own users, workspaces and links. It skips any link code someone else owns or retired, and refuses to run if `demo@example.com` belongs to another account with a verified email. An unverified account on that address is a squat (`example.com` can't receive mail) and is deleted.
 - **Sign-in:** set `DEMO_ENABLED=true` on the api. `GET /api/auth/demo` says whether it's on; `POST /api/auth/demo` (public, 10 a minute per IP) returns a custom token for the demo user, only if that user exists, isn't banned and isn't an admin.
 - **What a demo session can't do** (`403 demo_account`), since everyone shares it: change or delete the account, pay or open the billing portal, create teams, invite people or join a team, or point links anywhere but `example.com`, `example.org` and `example.net` (redirects check this too). Each demo workspace holds at most 50 links, and rate limits count each visitor's IP separately. It is never admin, and the api only accepts it through the demo custom token, so a password or Google account someone attaches to it through Firebase is useless.
@@ -385,16 +385,17 @@ PROJECT_ID=<your-project-id> scripts/deploy.sh setup
 
 Re-running it is safe. It:
 
-- enables the APIs (Cloud Run, Artifact Registry, Cloud Build, Cloud Storage, Secret Manager, IAM, IAM Credentials, Firestore, Hosting, Identity Toolkit)
+- enables the APIs (Cloud Run, Artifact Registry, Cloud Build, Cloud Storage, Secret Manager, IAM, IAM Credentials, Cloud Scheduler, Firestore, Hosting, Identity Toolkit)
 - creates the Firestore database in `europe-west1` and an Artifact Registry repository that only keeps recent images
 - creates the runtime service account `saas-starter-api@…` with `roles/datastore.user`, `roles/firebaseauth.admin`, and token-creator rights on itself (`createCustomToken` signs through the IAM Credentials API, as there's no key file)
 - creates a dedicated build service account `saas-starter-build@…`, so images aren't built by the shared Compute Engine default account. It gets only what a build needs:
   - read access to its own source bucket `gs://<project-id>-build-source` (uploads are deleted after 7 days)
   - `roles/artifactregistry.writer` on the one repository
   - `roles/logging.logWriter` (build logs go to Cloud Logging only)
+- creates two accounts for the demo reset: `saas-starter-demo-reset@…`, which the job runs as, with only `roles/datastore.user` and `roles/firebaseauth.admin` (no Stripe secrets), and `saas-starter-scheduler@…`, whose only right is starting that job (`roles/run.invoker` on the one job, granted by deploy)
 - creates the secrets `stripe-secret-key` (`sk_test_…`) and `stripe-webhook-secret` (`whsec_…`), and grants read access to them only to the runtime account (project Owners and Secret Manager admins can still read them)
 
-Running setup and deploy needs a project Owner, or equivalent roles, including `iam.serviceAccountUser` on both service accounts so that Cloud Build and Cloud Run can run as them.
+Running setup and deploy needs a project Owner, or equivalent roles, including `iam.serviceAccountUser` on the runtime, build, demo reset and scheduler service accounts, so that Cloud Build, Cloud Run and Cloud Scheduler can run as them. Upgrading from a version without the demo reset job: re-run setup once (deploy stops and says so if its accounts are missing).
 
 The secret values are typed at a hidden prompt and piped to `gcloud` on stdin, so they never show up in arguments, shell history or files. Live keys are refused. You can skip the webhook secret at first and re-run setup once the endpoint exists (see below).
 
@@ -402,7 +403,7 @@ The secret values are typed at a hidden prompt and piped to `gcloud` on stdin, s
 
 ```sh
 PROJECT_ID=<your-project-id> STRIPE_PRICE_PRO=price_… STRIPE_PRICE_TEAM=price_… scripts/deploy.sh deploy
-# with the demo: add DEMO_ENABLED=true, and run `npx nx seed-demo api -- --confirm` once
+# with the demo: add DEMO_ENABLED=true, then seed it once with `gcloud run jobs execute saas-starter-api-demo-reset --region=europe-west1 --project=<project-id>` (the daily schedule takes over from there)
 ```
 
 1. **Build:** `nx run-many -t build -p api web`. Both default to production.
@@ -412,7 +413,8 @@ PROJECT_ID=<your-project-id> STRIPE_PRICE_PRO=price_… STRIPE_PRICE_TEAM=price_
    - plain config in env vars: `APP_URL`, `FIREBASE_PROJECT_ID`, `STRIPE_PRICE_*`, `TRUST_PROXY_HOPS=2`
    - Stripe keys from Secret Manager with `--set-secrets`
    - scales from 0 to `MAX_INSTANCES` (default 2)
-4. **Firebase:** Firestore rules and indexes (including the clicks TTL), then Hosting.
+4. **Demo reset job:** the Cloud Run Job `saas-starter-api-demo-reset` runs the same image with `node seed-demo.js --confirm` (a second entry of the api build, `apps/api/src/seed-demo.ts`), as `saas-starter-demo-reset@…`. With `DEMO_ENABLED=true`, a Cloud Scheduler job starts it daily at 04:00 UTC (`DEMO_RESET_SCHEDULE`, `DEMO_RESET_TIME_ZONE`), calling the Run API as the scheduler account. With the demo off, the schedule is paused. It never lifts an admin's ban on the demo user. To reset right away: `gcloud run jobs execute saas-starter-api-demo-reset --region=europe-west1 --project=<project-id>`.
+5. **Firebase:** Firestore rules and indexes (including the clicks TTL), then Hosting.
 
 `APP_URL` defaults to `https://<project-id>.web.app`. With a custom domain, set `APP_URL=https://<domain>`, add the domain to Authentication → Settings → Authorized domains, and register the webhook for it. `scripts/deploy.sh --help` lists every option.
 
@@ -483,6 +485,7 @@ A demo with little traffic should cost nothing or a few cents a month. Free tier
 - **Firebase Hosting:** free storage and transfer allowances.
 - **Firestore:** daily free reads, writes and deletes, plus 1 GiB of storage.
 - **Secret Manager:** a few active secret versions and 10,000 accesses a month are free. Secrets are read only when an instance starts.
+- **Cloud Scheduler:** 3 jobs per billing account are free; the demo reset is one. Its daily Cloud Run Job run takes well under a minute.
 - **Artifact Registry:** 0.5 GB of free storage. The cleanup policy keeps the last 5 images and deletes others after 30 days.
 - **Cloud Build:** a free allowance of build minutes. Each deploy builds one small image. The source bucket deletes uploads after 7 days.
 
