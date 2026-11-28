@@ -7,8 +7,11 @@ import { HlmLabelImports } from '@spartan-ng/helm/label';
   imports: [HlmLabelImports],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <div class="grid gap-2">
-      <label hlmLabel [for]="for()">{{ label() }}</label>
+    <div class="grid grid-cols-1 gap-2">
+      <!-- Labels can hold user data (e.g. an email): let them wrap. -->
+      <label hlmLabel class="leading-snug wrap-anywhere" [for]="for()">
+        {{ label() }}
+      </label>
       <ng-content />
       @if (error()) {
         <p [id]="for() + '-error'" class="text-destructive text-sm">

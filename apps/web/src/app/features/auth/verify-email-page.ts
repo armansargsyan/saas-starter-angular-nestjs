@@ -37,11 +37,12 @@ export const RESEND_COOLDOWN_S = 30;
       <p class="text-sm">
         @if (sent()) {
           We sent a verification link to
-          <strong>{{ auth.user()?.email }}</strong>. Open it, then come back
-          here.
+          <strong class="wrap-anywhere">{{ auth.user()?.email }}</strong>. Open
+          it, then come back here.
         } @else {
-          Verify <strong>{{ auth.user()?.email }}</strong> by opening the link
-          we emailed you. Need a new one? Send it again below.
+          Verify
+          <strong class="wrap-anywhere">{{ auth.user()?.email }}</strong> by
+          opening the link we emailed you. Need a new one? Send it again below.
         }
       </p>
       @if (invitePending) {
@@ -53,7 +54,7 @@ export const RESEND_COOLDOWN_S = 30;
       <div role="status" class="mt-4 min-h-5 text-sm" data-testid="status">
         {{ status() }}
       </div>
-      <div class="mt-4 grid gap-2">
+      <div class="mt-4 grid grid-cols-1 gap-2">
         <button
           hlmBtn
           type="button"

@@ -38,7 +38,7 @@ const DEFAULT_CURRENCY = 'usd';
   template: `
     <section
       aria-labelledby="stats-title"
-      class="grid gap-4"
+      class="grid grid-cols-1 gap-4"
       [attr.aria-busy]="stats.isLoading()"
     >
       <div class="flex flex-wrap items-center gap-3">
@@ -78,7 +78,7 @@ const DEFAULT_CURRENCY = 'usd';
           </p>
         </div>
       } @else if (value(); as s) {
-        <dl class="grid gap-4 sm:grid-cols-3" data-testid="kpis">
+        <dl class="grid grid-cols-1 gap-4 sm:grid-cols-3" data-testid="kpis">
           <div hlmCard size="sm" class="gap-1 px-4" data-testid="kpi-mrr">
             <dt class="text-muted-foreground text-sm">
               Monthly recurring revenue
@@ -125,7 +125,7 @@ const DEFAULT_CURRENCY = 'usd';
           </div>
         </dl>
 
-        <div class="grid gap-4 md:grid-cols-3">
+        <div class="grid grid-cols-1 gap-4 md:grid-cols-3">
           <section
             hlmCard
             aria-labelledby="signups-title"
@@ -170,7 +170,7 @@ const DEFAULT_CURRENCY = 'usd';
           </section>
         </div>
       } @else {
-        <div class="grid gap-4 sm:grid-cols-3" aria-hidden="true">
+        <div class="grid grid-cols-1 gap-4 sm:grid-cols-3" aria-hidden="true">
           @for (n of [1, 2, 3]; track n) {
             <hlm-skeleton class="h-28 w-full" data-testid="stats-loading" />
           }

@@ -25,7 +25,9 @@ import { HlmCardImports } from '@spartan-ng/helm/card';
       </a>
       <section hlmCard class="w-full max-w-sm" aria-labelledby="auth-title">
         <div hlmCardHeader>
-          <h1 hlmCardTitle id="auth-title" class="text-xl">{{ heading() }}</h1>
+          <h1 hlmCardTitle id="auth-title" class="text-xl wrap-anywhere">
+            {{ heading() }}
+          </h1>
           @if (description()) {
             <p hlmCardDescription>{{ description() }}</p>
           }

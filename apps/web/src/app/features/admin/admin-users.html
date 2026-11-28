@@ -1,5 +1,5 @@
 <!-- No grid gap: the (empty) live regions mustn't add space; blocks space themselves. -->
-<section aria-labelledby="users-title" class="grid">
+<section aria-labelledby="users-title" class="grid grid-cols-1">
   <div class="flex flex-wrap items-end gap-3">
     <h2 id="users-title" class="mr-auto text-lg font-semibold">Users</h2>
     <form
@@ -42,7 +42,7 @@
       <button
         hlmBtn
         variant="ghost"
-        size="icon-xs"
+        size="icon-sm"
         type="button"
         aria-label="Dismiss"
         (click)="notice.set(null)"

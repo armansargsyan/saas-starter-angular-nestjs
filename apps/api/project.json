@@ -62,13 +62,31 @@
       }
     },
     "lint": {
-      "dependsOn": ["typecheck-scripts"]
+      "dependsOn": ["typecheck-scripts", "typecheck-specs"]
     },
     "test-firestore": {
       "executor": "nx:run-commands",
       "options": {
         "command": "npx -y firebase-tools@14 emulators:exec --only firestore --project demo-links-test \"npx vitest run --config apps/api/vitest.config.mts firestore.spec --no-file-parallelism\"",
         "cwd": "{workspaceRoot}"
+      }
+    },
+    "typecheck-specs": {
+      "executor": "nx:run-commands",
+      "cache": true,
+      "inputs": [
+        "{projectRoot}/src/**/*.ts",
+        "{projectRoot}/vitest.config.mts",
+        "{projectRoot}/tsconfig*.json",
+        "{workspaceRoot}/tsconfig.base.json",
+        "{workspaceRoot}/libs/shared/src/**/*.ts"
+      ],
+      "options": {
+        "command": "tsc -p apps/api/tsconfig.spec.json --noEmit",
+        "cwd": "{workspaceRoot}"
+      },
+      "metadata": {
+        "description": "Type-checks the specs (Vitest runs them through SWC, which doesn't type-check)."
       }
     }
   }

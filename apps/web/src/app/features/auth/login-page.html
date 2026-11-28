@@ -2,7 +2,7 @@
   heading="Sign in"
   description="Welcome back. Sign in to manage your links."
 >
-  <div class="grid gap-4">
+  <div class="grid grid-cols-1 gap-4">
     @if (reason() === 'impersonation-ended') {
     <div hlmAlert data-testid="signed-out-reason">
       <p hlmAlertTitle>Impersonation ended</p>
@@ -35,7 +35,7 @@
     </div>
 
     <form
-      class="grid gap-4"
+      class="grid grid-cols-1 gap-4"
       [formGroup]="form"
       (ngSubmit)="submit()"
       novalidate

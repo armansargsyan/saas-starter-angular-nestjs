@@ -41,7 +41,7 @@ import { WorkspaceService } from '../../core/workspace.service';
   providers: [provideIcons({ lucideChevronRight, lucideUsers })],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <div class="grid gap-6">
+    <div class="grid grid-cols-1 gap-6">
       <h1 class="text-2xl font-semibold tracking-tight">Teams</h1>
 
       @if (workspaces.teamsResource.error()) {
@@ -72,7 +72,7 @@ import { WorkspaceService } from '../../core/workspace.service';
       } @else {
         <ul
           role="list"
-          class="grid gap-3 sm:grid-cols-2"
+          class="grid grid-cols-1 gap-3 sm:grid-cols-2"
           data-testid="team-list"
         >
           @for (team of workspaces.teams(); track team.id) {
@@ -117,7 +117,7 @@ import { WorkspaceService } from '../../core/workspace.service';
         </div>
         <form
           hlmCardContent
-          class="grid gap-2"
+          class="grid grid-cols-1 gap-2"
           (submit)="create($event)"
           novalidate
         >

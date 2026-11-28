@@ -11,7 +11,7 @@ import { AdminUsers } from './admin-users';
   imports: [AdminStats, AdminUsers],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <div class="grid gap-10">
+    <div class="grid grid-cols-1 gap-10">
       <header>
         <h1 class="text-2xl font-semibold tracking-tight">Admin</h1>
         <p class="text-muted-foreground mt-1 text-sm">

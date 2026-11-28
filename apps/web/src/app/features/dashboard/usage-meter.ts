@@ -29,7 +29,7 @@ import { BillingService } from '../../core/billing.service';
         aria-labelledby="usage-title"
         data-testid="usage"
       >
-        <div hlmCardContent class="grid gap-3">
+        <div hlmCardContent class="grid grid-cols-1 gap-3">
           <div class="flex items-baseline justify-between gap-4">
             <h2 id="usage-title" class="text-sm font-medium">
               {{ planName() }} plan · links

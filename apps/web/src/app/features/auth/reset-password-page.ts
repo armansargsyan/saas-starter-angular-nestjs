@@ -44,7 +44,8 @@ import { FormField } from './form-field';
         @if (sentTo()) {
           <div hlmAlert tabindex="-1" id="reset-sent" data-testid="sent">
             <p hlmAlertDescription>
-              If an account exists for <strong>{{ sentTo() }}</strong>, a reset
+              If an account exists for
+              <strong class="wrap-anywhere">{{ sentTo() }}</strong>, a reset
               link is on its way. Check your inbox (and spam folder).
             </p>
           </div>
@@ -52,7 +53,7 @@ import { FormField } from './form-field';
       </div>
       @if (!sentTo()) {
         <form
-          class="grid gap-4"
+          class="grid grid-cols-1 gap-4"
           [formGroup]="form"
           (ngSubmit)="submit()"
           novalidate

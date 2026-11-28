@@ -60,7 +60,7 @@ const FINAL = new Set(['invite_invalid', 'invite_expired', 'already_member']);
           </p>
         }
         @case ('signed-out') {
-          <div class="grid gap-3" data-testid="signed-out">
+          <div class="grid grid-cols-1 gap-3" data-testid="signed-out">
             <p class="text-muted-foreground text-sm">
               Sign in, or create an account with the email address the invite
               was sent to.
@@ -82,7 +82,7 @@ const FINAL = new Set(['invite_invalid', 'invite_expired', 'already_member']);
         }
         @case ('ready') {
           @if (preview(); as p) {
-            <div class="grid gap-4" data-testid="ready">
+            <div class="grid grid-cols-1 gap-4" data-testid="ready">
               @if (wrongAccount()) {
                 <div hlmAlert variant="destructive" data-testid="wrong-account">
                   <p hlmAlertTitle>This invite is for {{ p.email }}</p>
@@ -120,7 +120,7 @@ const FINAL = new Set(['invite_invalid', 'invite_expired', 'already_member']);
                   <button
                     hlmBtn
                     type="button"
-                    class="flex-1"
+                    class="h-auto min-h-9 flex-1 py-2 whitespace-normal wrap-anywhere"
                     [attr.aria-busy]="busy() === 'accept'"
                     (click)="accept()"
                     data-testid="accept"
@@ -145,7 +145,7 @@ const FINAL = new Set(['invite_invalid', 'invite_expired', 'already_member']);
           }
         }
         @case ('failed') {
-          <div class="grid gap-3" data-testid="failed">
+          <div class="grid grid-cols-1 gap-3" data-testid="failed">
             <div hlmAlert variant="destructive">
               <p hlmAlertDescription>{{ error()?.message }}</p>
             </div>

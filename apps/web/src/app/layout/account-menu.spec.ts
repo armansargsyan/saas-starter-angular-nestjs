@@ -6,6 +6,7 @@ import { settle } from '../../testing/settle';
 import { AuthService } from '../core/auth.service';
 import { THEME_STORAGE_KEY, ThemeService } from '../core/theme.service';
 import { AccountMenu } from './account-menu';
+import { accessibleText } from '../../testing/accessible-text';
 
 describe('AccountMenu', () => {
   let auth: FakeAuth;
@@ -55,10 +56,13 @@ describe('AccountMenu', () => {
       'Ada Lovelace',
     );
     expect(
+      accessibleText(el.querySelector('[data-testid="account-menu"]')),
+    ).toBe('Ada Lovelace, account menu'); // named by its own text (no aria-label)
+    expect(
       el
         .querySelector('[data-testid="account-menu"]')
         ?.getAttribute('aria-label'),
-    ).toBe('Account menu, Ada Lovelace');
+    ).toBeNull();
   });
 
   it('shows the picture once set, through the avatar', async () => {
