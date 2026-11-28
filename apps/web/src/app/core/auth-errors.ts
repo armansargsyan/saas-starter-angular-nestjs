@@ -27,6 +27,10 @@ export function authErrorMessage(err: unknown): string | null {
       return 'Sign-in isn’t enabled for this site’s domain yet (Firebase Auth → authorized domains).';
     case 'auth/operation-not-allowed':
       return 'This sign-in method isn’t enabled yet (Firebase Auth → sign-in providers).';
+    case 'auth/expired-action-code':
+      return 'This link has expired. Request a new one.';
+    case 'auth/invalid-action-code':
+      return 'This link is invalid or was already used. Request a new one.';
     case 'auth/user-mismatch':
       return 'That’s a different account. Use the one you’re signed in with.';
     case 'app/impersonation-read-only':

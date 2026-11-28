@@ -40,6 +40,14 @@ export const appRoutes: Route[] = [
         (m) => m.VerifyEmailPage,
       ),
   },
+  // Where the links in Firebase Auth's emails land (the custom action URL):
+  // open to everyone, signed in or not.
+  {
+    path: 'auth/action',
+    title: 'Your account · SaaS Starter',
+    loadComponent: () =>
+      import('./features/auth/auth-action-page').then((m) => m.AuthActionPage),
+  },
   // Open to everyone: the token arrives in the fragment before sign-in.
   {
     path: 'invite',

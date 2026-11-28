@@ -54,6 +54,27 @@ export class FakeAuth {
   readonly resendVerification = vi.fn<() => Promise<void>>(
     async () => undefined,
   );
+  /** Emailed action codes (the /auth/action page). */
+  readonly checkActionCode = vi.fn<
+    (code: string) => Promise<{
+      operation: string;
+      email: string | null;
+      previousEmail: string | null;
+    }>
+  >(async () => ({
+    operation: 'VERIFY_EMAIL',
+    email: 'ann@example.com',
+    previousEmail: null,
+  }));
+  readonly applyActionCode = vi.fn<
+    (code: string, emails?: readonly (string | null)[]) => Promise<void>
+  >(async () => undefined);
+  readonly verifyPasswordResetCode = vi.fn<(code: string) => Promise<string>>(
+    async () => 'ann@example.com',
+  );
+  readonly confirmPasswordReset = vi.fn<
+    (code: string, password: string) => Promise<void>
+  >(async () => undefined);
   readonly reloadUser = vi.fn<() => Promise<SessionUser | null>>(
     async () => this.state() ?? null,
   );

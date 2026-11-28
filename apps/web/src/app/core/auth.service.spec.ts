@@ -84,6 +84,13 @@ const fb = vi.hoisted(() => {
       },
       reauthenticateWithCredential: vi.fn(async () => undefined),
       reauthenticateWithPopup: vi.fn(async () => undefined),
+      applyActionCode: vi.fn(async () => undefined),
+      checkActionCode: vi.fn(async () => ({
+        operation: 'VERIFY_EMAIL',
+        data: { email: 'ada@example.com', previousEmail: null },
+      })),
+      verifyPasswordResetCode: vi.fn(async () => 'ada@example.com'),
+      confirmPasswordReset: vi.fn(async () => undefined),
     },
   };
 });
@@ -221,6 +228,73 @@ describe('AuthService', () => {
     expect(user.reload).toHaveBeenCalled();
     expect(user.getIdToken).toHaveBeenCalledWith(true);
     expect(reloaded?.emailVerified).toBe(true);
+  });
+
+  describe('emailed action codes (/auth/action)', () => {
+    it('applies a code and re-reads the signed-in user it was for (token included)', async () => {
+      const auth = create();
+      await settle();
+      const user = fb.makeUser({ emailVerified: true });
+      fb.emit(user);
+
+      await auth.applyActionCode('abc', [String(user.email).toUpperCase()]);
+
+      expect(fb.mod.applyActionCode).toHaveBeenCalledWith(
+        expect.anything(),
+        'abc',
+      );
+      expect(user.reload).toHaveBeenCalled();
+      expect(user.getIdToken).toHaveBeenCalledWith(true);
+    });
+
+    it('leaves another signed-in account alone', async () => {
+      const auth = create();
+      await settle();
+      const user = fb.makeUser();
+      fb.emit(user);
+
+      await auth.applyActionCode('abc', ['someone-else@example.com']);
+
+      expect(fb.mod.applyActionCode).toHaveBeenCalled();
+      expect(user.reload).not.toHaveBeenCalled();
+    });
+
+    it('succeeds even when the re-read fails (the code is already used)', async () => {
+      const auth = create();
+      await settle();
+      const user = fb.makeUser();
+      user.reload.mockRejectedValueOnce(new Error('network'));
+      fb.emit(user);
+
+      await expect(
+        auth.applyActionCode('abc', [user.email as string]),
+      ).resolves.toBeUndefined();
+    });
+
+    it('applies a code while signed out without re-reading anyone', async () => {
+      const auth = create();
+      await settle();
+
+      await expect(auth.applyActionCode('abc')).resolves.toBeUndefined();
+    });
+
+    it('reads, checks and confirms codes through the SDK', async () => {
+      const auth = create();
+      await settle();
+
+      expect(await auth.checkActionCode('c1')).toEqual({
+        operation: 'VERIFY_EMAIL',
+        email: 'ada@example.com',
+        previousEmail: null,
+      });
+      expect(await auth.verifyPasswordResetCode('r1')).toBe('ada@example.com');
+      await auth.confirmPasswordReset('r1', 'new-password');
+      expect(fb.mod.confirmPasswordReset).toHaveBeenCalledWith(
+        expect.anything(),
+        'r1',
+        'new-password',
+      );
+    });
   });
 
   it('re-reads the user after a profile change, so user() shows it', async () => {

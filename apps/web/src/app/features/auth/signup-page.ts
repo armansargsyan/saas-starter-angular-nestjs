@@ -25,10 +25,10 @@ import { AuthService } from '../../core/auth.service';
 import { BillingService } from '../../core/billing.service';
 import { AuthCard } from './auth-card';
 import { FormField } from './form-field';
+import { MIN_PASSWORD_LENGTH } from './password-rules';
 import { focusFirstInvalid } from './focus-first-invalid';
 import { GoogleButton } from './google-button';
 
-export const MIN_PASSWORD_LENGTH = 8;
 export const MAX_NAME_LENGTH = 80;
 
 @Component({
