@@ -67,6 +67,7 @@ describe('CSP report api', () => {
   afterAll(async () => {
     throttles.onApplicationShutdown();
     await app.close();
+    warn.mockRestore();
   });
 
   beforeEach(() => {
@@ -120,10 +121,36 @@ describe('CSP report api', () => {
     expect(warn).not.toHaveBeenCalled();
   });
 
-  it('rejects bodies over 16 kB', async () => {
+  it('answers a body over 16 kB, or broken JSON, with the same empty 204', async () => {
     const big = JSON.stringify({ 'csp-report': { x: 'y'.repeat(20_000) } });
 
-    expect((await post(big, 'application/csp-report')).status).toBe(413);
+    for (const res of [
+      await post(big, 'application/csp-report'),
+      await post('{"csp-report":', 'application/reports+json'),
+    ]) {
+      expect(res.status).toBe(204);
+      expect(await res.text()).toBe('');
+    }
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it('leaves other paths under it alone (404)', async () => {
+    const res = await fetch(`${baseUrl}/api/csp-report/x`, {
+      method: 'POST',
+      headers: { 'content-type': 'text/plain' },
+      body: 'hi',
+    });
+
+    expect(res.status).toBe(404);
+  });
+
+  it('never parses other media types here (application/json: 204, nothing read)', async () => {
+    const res = await post(
+      JSON.stringify({ 'csp-report': { 'violated-directive': 'img-src' } }),
+      'application/json',
+    );
+
+    expect(res.status).toBe(204);
     expect(warn).not.toHaveBeenCalled();
   });
 

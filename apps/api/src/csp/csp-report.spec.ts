@@ -70,6 +70,33 @@ describe('parseCspReports', () => {
     ]);
   });
 
+  it('keeps a report whose optional fields are null (Reporting API)', () => {
+    expect(
+      parseCspReports([
+        {
+          type: 'csp-violation',
+          body: {
+            documentURL: 'https://app.example/',
+            blockedURL: 'inline',
+            effectiveDirective: 'script-src-elem',
+            sourceFile: null,
+            lineNumber: null,
+            disposition: 'enforce',
+          },
+        },
+      ]),
+    ).toEqual([
+      {
+        directive: 'script-src-elem',
+        blocked: 'inline',
+        document: 'https://app.example/',
+        source: null,
+        line: null,
+        disposition: 'enforce',
+      },
+    ]);
+  });
+
   it(`keeps at most ${MAX_REPORTS} reports per batch`, () => {
     const batch = Array.from({ length: 50 }, () => ({
       type: 'csp-violation',

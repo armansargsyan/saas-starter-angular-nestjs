@@ -26,14 +26,22 @@ export function configureApp(
   app.use(`/${GLOBAL_PREFIX}`, noStore);
   // Browsers post CSP violation reports with their own JSON media types,
   // which the default parser skips: parse just those, on that one route,
-  // with a small limit. Wrapped, because Nest skips its own JSON parser
-  // (which keeps the raw body for the Stripe webhook) when it finds a
-  // middleware named `jsonParser` already registered.
+  // with a small limit. Anything else (another type, bad JSON, too big)
+  // gets the same empty 204, before any other parser or a logged error.
+  // Wrapped, because Nest skips its own JSON parser (which keeps the raw
+  // body for the Stripe webhook) when it finds a middleware named
+  // `jsonParser` already registered.
   const cspJson = json({ type: CSP_REPORT_TYPES, limit: '16kb' });
   app.use(
     `/${GLOBAL_PREFIX}/csp-report`,
-    (req: Request, res: Response, next: NextFunction) =>
-      cspJson(req, res, next),
+    (req: Request, res: Response, next: NextFunction) => {
+      // app.use matches a path prefix: only the endpoint itself.
+      if (req.method !== 'POST' || req.path !== '/') return next();
+      if (!req.is(CSP_REPORT_TYPES)) return void res.status(204).end();
+      cspJson(req, res, (err?: unknown) =>
+        err ? void res.status(204).end() : next(),
+      );
+    },
   );
 }
 

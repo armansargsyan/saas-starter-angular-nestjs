@@ -460,14 +460,22 @@ Requests reach the api through two proxies: Firebase Hosting, then Cloud Run's f
 `firebase.json` sets these headers:
 
 - **Security headers:** HSTS, `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin` and a restrictive `Permissions-Policy` everywhere.
-- **Framing:** `X-Frame-Options: DENY` and a CSP limited to `frame-ancestors 'none'; base-uri 'self'; object-src 'none'`, on every path except Firebase's reserved `/__/…`. The Google sign-in popup loads `/__/auth/iframe` from the same Hosting site in a hidden iframe, so framing it must stay allowed. The rule is a regex that skips paths starting with `/__`.
+- **Framing:** `X-Frame-Options: DENY` and the CSP's `frame-ancestors 'none'` (below), on every path except Firebase's reserved `/__/…`. The Google sign-in popup loads `/__/auth/iframe` from the same Hosting site in a hidden iframe, so framing it must stay allowed. The rule is a regex that skips paths starting with `/__`.
 - **Caching:**
   - Hashed `*.js`/`*.css` files are cached for a year as `immutable`.
   - HTML (including SPA routes) is `no-cache`, so a deploy shows up on the next page load.
   - The api marks every `/api` response `Cache-Control: no-store` itself, and the redirect does the same for `/r/…`.
   - `firebase.json` repeats `no-store` for `/api/**` and `/r/**`. That keeps the site-wide `no-cache` default from replacing it, in case Hosting applies its headers to rewritten responses.
 
-A full `script-src`/`connect-src` CSP is **deferred**. Firebase Auth's Google popup needs `apis.google.com`, `*.firebaseapp.com`, `identitytoolkit` and `securetoken`, and Angular injects inline styles. Such a policy has to be tested against the deployed app, preferably in `Content-Security-Policy-Report-Only` first.
+**Content-Security-Policy** (enforced, in `firebase.json`), in two layers that both apply:
+
+- **Hosting header:** `default-src 'self'`, scripts from `'self'` and `apis.google.com` (the Google sign-in popup), `connect-src` limited to `'self'`, `identitytoolkit` and `securetoken`, frames only from `*.firebaseapp.com` and `apis.google.com`, `form-action 'self'`, `frame-ancestors 'none'`, `object-src 'none'`, `upgrade-insecure-requests`. Images allow any `https:` (avatars are https URLs). Styles allow `'unsafe-inline'`, because Angular injects component styles at runtime.
+- **Meta tag from the build** (Angular `security.autoCsp`): a hash-based strict `script-src` (`'strict-dynamic'` plus a SHA-256 for each inline script in `index.html`), recomputed on every build. The header's `'unsafe-inline'` for scripts is there only so the hashed inline scripts pass it: the meta policy, which also applies, allows no other inline script.
+- **Zod** runs `jitless` in the web app (`main.ts`). Otherwise its probe for `eval` would trip the policy on every page load.
+- **Reports:** browsers post violations to `POST /api/csp-report` (`report-uri`, plus `report-to` through `Reporting-Endpoints`). It's public, limited to 30 a minute per IP, and parses only the two report media types, up to 16 kB. Anything else gets the same empty 204, as valid reports do (429 when throttled). It logs a sanitized line (`[CSP] {"cspViolation":…}`: the directive, and URLs cut to origin + path, so no query strings or tokens). Find them with `gcloud logging read 'textPayload:"cspViolation"' --project=<project-id>`.
+- **What the reports can't show:** a `<meta>` policy can't carry `report-uri`/`report-to`, so violations of the build's script policy (an unhashed inline script, an inline event handler, a `javascript:` URL) appear only in the browser console. Quiet logs prove the header policy clean, not the meta one. Check the console after changing `index.html`.
+- **`frame-src https://*.firebaseapp.com`** allows any Firebase project's auth domain, so the config works for any project id. Framing needs an injection first. To tighten it, put your own `<project-id>.firebaseapp.com` there.
+- **How it was rolled out:** report-only on the live site first, with every page walked in Chrome (including the Google popup) and a real sign-in, sign-up, checkout and cancel. Once that showed no violations, it was enforced.
 
 ### Verify
 

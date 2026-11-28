@@ -13,8 +13,9 @@ import { parseCspReports } from './csp-report';
 
 /**
  * Receives CSP violation reports from browsers (public, per-IP limited) and
- * logs a sanitized summary to Cloud Logging. Always 204: a reporter learns
- * nothing from the response.
+ * logs a sanitized summary to Cloud Logging. 204 for everything, valid or
+ * not (see configureApp for bodies that never reach here), except 429 when
+ * throttled: a reporter learns nothing from the response.
  */
 @Public()
 @Controller('csp-report')

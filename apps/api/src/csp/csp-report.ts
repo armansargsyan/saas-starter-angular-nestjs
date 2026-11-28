@@ -25,8 +25,18 @@ export interface CspViolation {
   disposition: 'enforce' | 'report' | null;
 }
 
-const str = z.string().optional();
-const num = z.number().int().nonnegative().optional();
+// Nullish: the Reporting API declares several fields nullable (sourceFile,
+// lineNumber, …); a null must not drop the whole report.
+const str = z
+  .string()
+  .nullish()
+  .transform((v) => v ?? undefined);
+const num = z
+  .number()
+  .int()
+  .nonnegative()
+  .nullish()
+  .transform((v) => v ?? undefined);
 
 // Lenient on purpose: unknown fields are ignored, not rejected, since
 // browsers add fields over time. Only these are ever read.
