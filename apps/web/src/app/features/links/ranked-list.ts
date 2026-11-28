@@ -23,9 +23,9 @@ export interface RankedItem {
     @if (items().length === 0) {
       <p class="text-muted-foreground text-sm">{{ empty() }}</p>
     } @else {
-      <ol class="grid gap-2" [attr.aria-label]="label()">
+      <ol class="grid grid-cols-1 gap-2" [attr.aria-label]="label()">
         @for (item of items(); track item.label) {
-          <li class="grid gap-1 text-sm">
+          <li class="grid grid-cols-1 gap-1 text-sm">
             <div class="flex justify-between gap-3">
               <span class="truncate" [title]="item.label">{{
                 item.label

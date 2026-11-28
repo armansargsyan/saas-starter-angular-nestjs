@@ -1,4 +1,4 @@
-<div class="grid">
+<div class="grid grid-cols-1">
   <h1 class="text-2xl font-semibold tracking-tight">Billing</h1>
 
   <!-- Mounted from the start so the messages are announced; spaced only when shown. -->
@@ -18,7 +18,7 @@
       <button
         hlmBtn
         variant="ghost"
-        size="icon-xs"
+        size="icon-sm"
         type="button"
         aria-label="Dismiss"
         (click)="dismissReturn()"
@@ -42,7 +42,7 @@
       <button
         hlmBtn
         variant="ghost"
-        size="icon-xs"
+        size="icon-sm"
         type="button"
         aria-label="Dismiss"
         (click)="dismissReturn()"
@@ -90,7 +90,7 @@
   </div>
   }
 
-  <div class="mt-6 grid gap-6 md:grid-cols-2">
+  <div class="mt-6 grid grid-cols-1 gap-6 md:grid-cols-2">
     <section hlmCard aria-labelledby="current-plan" data-testid="current-plan">
       <div hlmCardHeader>
         <h2 hlmCardTitle id="current-plan" class="flex items-center gap-2">
@@ -109,7 +109,7 @@
           } @else { Free forever }
         </p>
       </div>
-      <div hlmCardContent class="grid gap-4">
+      <div hlmCardContent class="grid grid-cols-1 gap-4">
         @if (isPaid() && subscription()?.currentPeriodEnd; as end) {
         <p class="text-sm" data-testid="renewal">
           @if (subscription()?.cancelAtPeriodEnd) { Ends on
@@ -118,7 +118,7 @@
           <strong>{{ end | date: 'longDate' }}</strong>. }
         </p>
         }
-        <ul class="text-muted-foreground grid gap-1 text-sm">
+        <ul class="text-muted-foreground grid grid-cols-1 gap-1 text-sm">
           @for (feature of plan().features; track feature) {
           <li class="flex items-center gap-2">
             <ng-icon
@@ -156,7 +156,7 @@
         </p>
       </div>
       <div hlmCardContent>
-        <ul class="text-muted-foreground grid gap-1 text-sm">
+        <ul class="text-muted-foreground grid grid-cols-1 gap-1 text-sm">
           @for (feature of target.features; track feature) {
           <li class="flex items-center gap-2">
             <ng-icon
@@ -185,7 +185,7 @@
     }
   </div>
 
-  <section aria-labelledby="invoices-title" class="mt-8 grid gap-3">
+  <section aria-labelledby="invoices-title" class="mt-8 grid grid-cols-1 gap-3">
     <h2 id="invoices-title" class="text-lg font-semibold">Invoices</h2>
     @if (invoices.isLoading() && !invoices.hasValue()) {
     <hlm-skeleton class="h-24 w-full" aria-hidden="true" />
@@ -215,17 +215,17 @@
       <table class="w-full text-sm" data-testid="invoice-table">
         <thead class="text-muted-foreground text-left">
           <tr class="border-b">
-            <th scope="col" class="px-2 py-3 sm:p-3 font-medium">Date</th>
+            <th scope="col" class="px-2 py-3 font-medium sm:p-3">Date</th>
             <th
               scope="col"
-              class="hidden px-2 py-3 sm:p-3 font-medium sm:table-cell"
+              class="hidden px-2 py-3 font-medium sm:p-3 sm:table-cell"
             >
               Invoice
             </th>
             <th scope="col" class="px-2 py-3 sm:p-3 text-right font-medium">
               Amount
             </th>
-            <th scope="col" class="px-2 py-3 sm:p-3 font-medium">Status</th>
+            <th scope="col" class="px-2 py-3 font-medium sm:p-3">Status</th>
             <th scope="col" class="px-2 py-3 sm:p-3">
               <span class="sr-only">Links</span>
             </th>

@@ -63,7 +63,7 @@ type Field = 'targetUrl' | 'title' | 'slug';
         </hlm-dialog-header>
 
         <form
-          class="grid gap-4"
+          class="grid grid-cols-1 gap-4"
           [formGroup]="form"
           (ngSubmit)="submit()"
           novalidate

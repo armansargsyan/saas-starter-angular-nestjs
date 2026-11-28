@@ -1,5 +1,5 @@
 <!-- No grid gap: the (empty) live regions mustn't add space; blocks space themselves. -->
-<div class="grid">
+<div class="grid grid-cols-1">
   <a
     routerLink="/teams"
     class="text-muted-foreground hover:text-foreground flex w-fit items-center gap-1 text-sm"
@@ -23,7 +23,7 @@
       <button
         hlmBtn
         variant="ghost"
-        size="icon-xs"
+        size="icon-sm"
         type="button"
         aria-label="Dismiss"
         (click)="notice.set(null)"
@@ -89,7 +89,7 @@
     } @else {
     <h1
       tabindex="-1"
-      class="text-2xl font-semibold tracking-tight outline-none"
+      class="min-w-0 text-2xl font-semibold tracking-tight wrap-anywhere outline-none"
       data-testid="team-name"
     >
       {{ t.name }}
@@ -163,7 +163,7 @@
   </div>
   }
 
-  <section aria-labelledby="members-title" class="mt-6 grid gap-3">
+  <section aria-labelledby="members-title" class="mt-6 grid grid-cols-1 gap-3">
     <h2 id="members-title" class="text-lg font-semibold">Members</h2>
     @if (members.error()) {
     <p class="text-muted-foreground text-sm" role="alert">
@@ -270,12 +270,16 @@
 
   @if (can('inviteMembers') && (!seatsFull() || pendingInvites().length ||
   link())) {
-  <section aria-labelledby="invite-title" class="mt-8 grid gap-3">
+  <section aria-labelledby="invite-title" class="mt-8 grid grid-cols-1 gap-3">
     <h2 id="invite-title" class="text-lg font-semibold">Invite people</h2>
     @if (!seatsFull()) {
-    <form class="grid gap-2" (submit)="sendInvite($event)" novalidate>
+    <form
+      class="grid grid-cols-1 gap-2"
+      (submit)="sendInvite($event)"
+      novalidate
+    >
       <div class="flex flex-wrap items-end gap-2">
-        <div class="grid flex-1 gap-1.5">
+        <div class="grid flex-1 grid-cols-1 gap-1.5">
           <label for="invite-email" class="text-sm font-medium">Email</label>
           <input
             hlmInput
@@ -289,7 +293,7 @@
             data-testid="invite-email"
           />
         </div>
-        <div class="grid gap-1.5">
+        <div class="grid grid-cols-1 gap-1.5">
           <label for="invite-role" class="text-sm font-medium">Role</label>
           <hlm-native-select
             selectId="invite-role"

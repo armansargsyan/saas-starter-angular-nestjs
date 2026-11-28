@@ -43,19 +43,22 @@ import { UserAvatar } from './user-avatar';
       class="h-9 gap-2 px-1.5 md:px-2"
       [hlmDropdownMenuTrigger]="menu"
       align="end"
-      [attr.aria-label]="'Account menu, ' + label()"
       data-testid="account-menu"
     >
       <app-user-avatar
+        aria-hidden="true"
         [photoURL]="user()?.photoURL"
         [displayName]="user()?.displayName"
         [email]="user()?.email"
       />
+      <!-- The button's name is its own text (WCAG 2.5.3): the name, visible
+           from md up, then a screen-reader-only hint. -->
       <span
-        class="text-muted-foreground hidden max-w-48 truncate font-normal md:inline"
+        class="text-muted-foreground max-w-48 truncate font-normal max-md:sr-only"
         data-testid="account-name"
-        >{{ label() }}</span
-      >
+        >{{ label() }}</span><span class="sr-only">{{
+        label() ? ', account menu' : 'Account menu'
+      }}</span>
       <ng-icon
         name="lucideChevronDown"
         class="text-muted-foreground hidden md:inline"
@@ -119,7 +122,7 @@ export class AccountMenu {
 
   protected readonly user = this.auth.user;
   protected readonly label = computed(
-    () => this.user()?.displayName || this.user()?.email || 'Account',
+    () => this.user()?.displayName || this.user()?.email || '',
   );
   protected readonly themes = THEME_PREFERENCES;
   protected readonly themeLabels = THEME_LABELS;

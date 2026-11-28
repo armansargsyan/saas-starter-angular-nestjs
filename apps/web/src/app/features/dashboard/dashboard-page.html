@@ -1,4 +1,4 @@
-<div class="grid gap-6">
+<div class="grid grid-cols-1 gap-6">
   <div class="flex flex-wrap items-center gap-3">
     <h1 class="mr-auto text-2xl font-semibold tracking-tight">Links</h1>
     @if (!readOnly()) {
@@ -30,7 +30,7 @@
   />
   } }
 
-  <section aria-labelledby="links-title" class="grid gap-3">
+  <section aria-labelledby="links-title" class="grid grid-cols-1 gap-3">
     <h2 id="links-title" class="sr-only">Your links</h2>
     <div class="flex items-center gap-3">
       <label for="link-search" class="sr-only">Search links</label>
@@ -61,7 +61,7 @@
         <button
           hlmBtn
           variant="ghost"
-          size="icon-xs"
+          size="icon-sm"
           type="button"
           aria-label="Dismiss"
           (click)="notice.set(null)"
@@ -73,7 +73,11 @@
     </div>
 
     @if (!workspaceId() || (links.isLoading() && !links.hasValue())) {
-    <div class="grid gap-2" aria-hidden="true" data-testid="loading">
+    <div
+      class="grid grid-cols-1 gap-2"
+      aria-hidden="true"
+      data-testid="loading"
+    >
       @for (row of [1, 2, 3]; track row) {
       <hlm-skeleton class="h-16 w-full" />
       }
@@ -89,7 +93,10 @@
     </div>
     } @else if (allLinks().length === 0) {
     <div hlmCard class="text-center" data-testid="empty">
-      <div hlmCardContent class="grid justify-items-center gap-3 py-6">
+      <div
+        hlmCardContent
+        class="grid grid-cols-1 justify-items-center gap-3 py-6"
+      >
         <p class="font-medium">No links yet</p>
         <p class="text-muted-foreground text-sm">
           Create your first short link to start counting clicks.

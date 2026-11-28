@@ -1,4 +1,4 @@
-<div class="grid gap-6">
+<div class="grid grid-cols-1 gap-6">
   <a
     routerLink="/dashboard"
     class="text-muted-foreground hover:text-foreground w-fit text-sm"
@@ -15,10 +15,10 @@
     </div>
   </div>
   } @else {
-  <header class="grid gap-1">
+  <header class="grid grid-cols-1 gap-1">
     @if (linkValue(); as l) {
     <h1
-      class="text-2xl font-semibold tracking-tight break-all"
+      class="text-2xl font-semibold tracking-tight wrap-break-word"
       data-testid="link-title"
     >
       {{ l.title || l.code }}
@@ -26,7 +26,7 @@
     <p class="text-muted-foreground text-sm break-all">
       <a
         [href]="l.shortUrl"
-        class="text-foreground underline-offset-4 hover:underline"
+        class="text-foreground underline underline-offset-4"
         >{{ l.shortUrl }}</a
       >
       → {{ l.targetUrl }}
@@ -67,18 +67,13 @@
         </p>
         }
       </div>
-      <div
-        role="group"
-        aria-label="Time range"
-        class="bg-muted inline-flex rounded-lg p-0.5"
-      >
+      <div role="group" aria-label="Time range" class="flex gap-1">
         @for (range of ranges; track range) {
         <button
+          hlmBtn
+          size="sm"
           type="button"
-          class="rounded-md px-3 py-1 text-sm"
-          [class.bg-background]="days() === range"
-          [class.shadow-xs]="days() === range"
-          [class.text-muted-foreground]="days() !== range"
+          [variant]="days() === range ? 'secondary' : 'ghost'"
           [attr.aria-pressed]="days() === range"
           (click)="days.set(range)"
           [attr.data-testid]="'range-' + range"
@@ -104,7 +99,7 @@
     </div>
   </section>
 
-  <div class="grid gap-6 md:grid-cols-3">
+  <div class="grid grid-cols-1 gap-6 md:grid-cols-3">
     <section hlmCard aria-labelledby="ref-title">
       <div hlmCardHeader>
         <h2 hlmCardTitle id="ref-title">Top referrers</h2>

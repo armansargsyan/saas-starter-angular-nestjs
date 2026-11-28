@@ -16,6 +16,7 @@ import {
 import { IMPERSONATION_MAX_MINUTES } from '@saas-starter/shared';
 import { HlmAlertImports } from '@spartan-ng/helm/alert';
 import { AuthService } from '../core/auth.service';
+import { ProfileService } from '../core/profile.service';
 import { WorkspaceService } from '../core/workspace.service';
 import { AccountMenu } from './account-menu';
 import { WorkspaceSwitcher } from './workspace-switcher';
@@ -155,6 +156,11 @@ export class AppShell {
   protected readonly auth = inject(AuthService);
   protected readonly workspaces = inject(WorkspaceService);
   private readonly router = inject(Router);
+  /**
+   * Injected so it loads the api profile for every signed-in page (it
+   * creates `users/{uid}` on first sign-in); the template doesn't read it.
+   */
+  private readonly profile = inject(ProfileService);
 
   protected readonly nav = [
     { path: '/dashboard', label: 'Links' },

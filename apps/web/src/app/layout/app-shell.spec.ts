@@ -5,13 +5,14 @@ import {
   HttpTestingController,
   provideHttpClientTesting,
 } from '@angular/common/http/testing';
-import type { Team } from '@saas-starter/shared';
+import type { MeResponse, Team } from '@saas-starter/shared';
 import { provideRouter, Router } from '@angular/router';
 import { FakeAuth } from '../../testing/fake-auth';
 import { settle } from '../../testing/settle';
 import { AuthService } from '../core/auth.service';
 import { WorkspaceService } from '../core/workspace.service';
 import { AppShell } from './app-shell';
+import { accessibleText } from '../../testing/accessible-text';
 
 describe('AppShell', () => {
   let auth: FakeAuth;
@@ -41,9 +42,18 @@ describe('AppShell', () => {
   async function render() {
     const fixture = TestBed.createComponent(AppShell);
     TestBed.tick();
-    TestBed.inject(HttpTestingController)
-      .expectOne('/api/teams')
-      .flush({ items: teams });
+    const http = TestBed.inject(HttpTestingController);
+    http.expectOne('/api/teams').flush({ items: teams });
+    // The shell loads the api profile (it creates users/{uid}).
+    http.expectOne('/api/auth/me').flush({
+      uid: 'u1',
+      email: 'u1@example.com',
+      displayName: null,
+      photoURL: null,
+      role: 'user',
+      plan: 'free',
+      impersonatedBy: null,
+    } satisfies MeResponse);
     await fixture.whenStable();
     return { fixture, el: fixture.nativeElement as HTMLElement };
   }
@@ -58,10 +68,13 @@ describe('AppShell', () => {
       el.querySelector('[data-testid="account-name"]')?.textContent,
     ).toContain('u1@example.com');
     expect(
+      accessibleText(el.querySelector('[data-testid="account-menu"]')),
+    ).toBe('u1@example.com, account menu'); // named by its own text (no aria-label)
+    expect(
       el
         .querySelector('[data-testid="account-menu"]')
         ?.getAttribute('aria-label'),
-    ).toBe('Account menu, u1@example.com');
+    ).toBeNull();
     expect(el.querySelector('main#main')).not.toBeNull();
   });
 

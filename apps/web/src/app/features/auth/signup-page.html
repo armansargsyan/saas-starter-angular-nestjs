@@ -31,7 +31,7 @@
     }
   </div>
   @if (!checkoutFailed()) {
-  <div class="grid gap-4">
+  <div class="grid grid-cols-1 gap-4">
     <app-google-button
       label="Sign up with Google"
       [busy]="busy() === 'google'"
@@ -48,7 +48,7 @@
     </div>
 
     <form
-      class="grid gap-4"
+      class="grid grid-cols-1 gap-4"
       [formGroup]="form"
       (ngSubmit)="submit()"
       novalidate

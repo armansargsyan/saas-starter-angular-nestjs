@@ -64,19 +64,22 @@ describe.skipIf(!host)('FirestoreAdminRepository (emulator)', () => {
     });
   });
 
+  /** A page that must exist (null means the cursor's profile was deleted). */
+  async function page(...args: Parameters<typeof repo.listUsers>) {
+    const result = await repo.listUsers(...args);
+    if (!result) throw new Error('expected a page');
+    return result;
+  }
+
   it('pages users by email, joined with their personal workspace', async () => {
-    const first = await repo.listUsers(undefined, 2, undefined);
+    const first = await page(undefined, 2, undefined);
     expect(first.items.map((u) => u.email)).toEqual([
       'ada@example.com',
       'bea@example.com',
     ]);
     expect(first.nextCursor).toBe('u-bea');
 
-    const second = await repo.listUsers(
-      undefined,
-      2,
-      first.nextCursor ?? undefined,
-    );
+    const second = await page(undefined, 2, first.nextCursor ?? undefined);
     expect(second.items).toEqual([
       expect.objectContaining({
         uid: 'u-bob',
@@ -93,9 +96,9 @@ describe.skipIf(!host)('FirestoreAdminRepository (emulator)', () => {
   });
 
   it('searches by email prefix', async () => {
-    const { items } = await repo.listUsers('b', 10, undefined);
+    const { items } = await page('b', 10, undefined);
     expect(items.map((u) => u.uid)).toEqual(['u-bea', 'u-bob']);
-    expect((await repo.listUsers('zz', 10, undefined)).items).toEqual([]);
+    expect((await page('zz', 10, undefined)).items).toEqual([]);
   });
 
   it('reads one user, sets status, and ignores a missing profile', async () => {
