@@ -223,7 +223,7 @@ ensure_secret() {
       die "setup needs an interactive terminal"
     [[ "$answer" =~ ^[Yy]$ ]] || return 0
   fi
-  read -r -s -p "Paste $label ($prefix…), or press Enter to skip for now: " value ||
+  read -r -s -p "Paste $label (${prefix}…), or press Enter to skip for now: " value ||
     die "setup needs an interactive terminal"
   printf '\n'
   if [[ -z "$value" ]]; then

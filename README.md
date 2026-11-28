@@ -4,7 +4,7 @@
 
 A production-style SaaS starter: auth, roles, Stripe subscriptions, teams and an admin panel, all working end to end. Its demo app is a link shortener with click analytics.
 
-**Live demo:** not deployed yet. Once it is, the link goes here, with "Try the live demo" (one click, no sign-up). Until then, [run it locally](#quick-start) in a few minutes against the Firebase emulators, with the same demo data.
+**Live demo:** [saas-starter-demo-as.web.app](https://saas-starter-demo-as.web.app). Click "Try the live demo" (one click, no sign-up), or sign up and upgrade with the Stripe test card `4242 4242 4242 4242` (any future expiry, any CVC). Everything runs in Stripe test mode, so no real payments are made. To run it yourself, see [Quick start](#quick-start).
 
 ![Landing page](docs/screenshots/landing.png)
 
