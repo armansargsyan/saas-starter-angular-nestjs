@@ -10,7 +10,7 @@
     "lint": "nx run-many -t lint",
     "format": "nx format:write",
     "format:check": "nx format:check",
-    "firebase:web-config": "mkdir -p apps/web/public/__/firebase && firebase apps:sdkconfig WEB -o apps/web/public/__/firebase/init.json",
+    "firebase:web-config": "mkdir -p apps/web/public/__/firebase && firebase apps:sdkconfig WEB --project \"${PROJECT_ID:?set PROJECT_ID to your Firebase project id}\" -o apps/web/public/__/firebase/init.json",
     "emulators": "firebase emulators:start --only auth,firestore",
     "firebase:web-config:emulator": "node tools/scripts/web-config-emulator.mjs"
   },
