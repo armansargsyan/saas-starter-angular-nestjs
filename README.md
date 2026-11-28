@@ -26,7 +26,7 @@ Screenshots are generated from the seeded demo data against the local emulators.
 - **Roles:** `admin` from a Firebase custom claim, set only server-side (`npx nx grant-admin api -- <email>`).
 - **Plans and limits:** Free, Pro and Team, defined once in `libs/shared` and enforced by the api in a transaction.
 - **Stripe billing (test mode):** Checkout, customer portal and invoices. The plan comes only from signature-verified webhooks.
-- **Teams:** owner/admin/member roles, invite links (only a hash of the token is stored), a workspace switcher, and seats limited by the plan.
+- **Teams:** owner/admin/member roles, invites by email (Resend) or by link (only a hash of the token is stored), a workspace switcher, and seats limited by the plan.
 - **Link shortener:** custom or random codes, and 302 redirects that record the referrer host, country and device (never the IP). Bots are counted separately, and clicks pre-aggregated per day.
 - **Analytics:** clicks per day (an accessible chart, with a table view), top referrers and countries, and devices over 7, 30 or 90 days.
 - **Admin panel:**
@@ -289,9 +289,13 @@ Pay with the test card `4242 4242 4242 4242`, using any future expiry date and a
 ### Teams
 
 - **Create:** `POST /api/teams { name }`. The creator becomes the owner. Adding members needs the Team plan (up to 10 seats), bought through billing checkout for the team.
-- **Invite:** `POST /api/teams/:id/invites { email, role }` returns `{ invite, acceptUrl }`.
+- **Invite:** `POST /api/teams/:id/invites { email, role }` returns `{ invite, acceptUrl, emailStatus }`.
   - The token is `<teamId>.<inviteId>.<256-bit secret>`. Only the secret's SHA-256 is stored, and invites expire after 7 days.
-  - No email provider is set up yet: the inviter shares `acceptUrl`, and `InviteMailer` is where one plugs in.
+  - **Email (optional):** with `RESEND_API_KEY` and `EMAIL_FROM` set, the invitee also gets the link by email through [Resend](https://resend.com) (free tier: 100 emails a day). Without them, `emailStatus` is `disabled` and the inviter shares `acceptUrl`, which they can always copy. Emails go to any address an inviter types, so:
+    - only an inviter with a **verified** email triggers one (`unverified` otherwise)
+    - each user can send 20 a day and the app 90 a day (UTC), counted in Firestore (`emailQuota/<day>`, deleted by a TTL), below Resend's free limit (`daily_limit`)
+    - the team name and inviter are HTML-escaped, the provider gets an idempotency key per invite, and a provider error never fails the invite (`failed`). Logs hold only the HTTP status, never the link, recipient or key.
+  - **Setting it up:** add your domain in Resend and its DNS records (SPF, DKIM), create an API key with sending access only, then `scripts/deploy.sh setup` (it asks for the key) and deploy with `EMAIL_FROM="SaaS Starter <invites@your.domain>"`.
 - **Accept:** the invitee opens `<APP_URL>/invite#token=…`, signs in, then calls `POST /api/invites/preview|accept|decline { token }`. The token sits in the URL fragment and in request bodies, never in a query string, so it stays out of server logs and `Referer` headers.
   - Accepting needs a **verified** email that matches the invite.
   - Seats are checked in the same transaction that adds the member.
@@ -393,7 +397,7 @@ Re-running it is safe. It:
   - `roles/artifactregistry.writer` on the one repository
   - `roles/logging.logWriter` (build logs go to Cloud Logging only)
 - creates two accounts for the demo reset: `saas-starter-demo-reset@…`, which the job runs as, with only `roles/datastore.user` and `roles/firebaseauth.admin` (no Stripe secrets), and `saas-starter-scheduler@…`, whose only right is starting that job (`roles/run.invoker` on the one job, granted by deploy)
-- creates the secrets `stripe-secret-key` (`sk_test_…`) and `stripe-webhook-secret` (`whsec_…`), and grants read access to them only to the runtime account (project Owners and Secret Manager admins can still read them)
+- creates the secrets `stripe-secret-key` (`sk_test_…`) and `stripe-webhook-secret` (`whsec_…`), plus the optional `resend-api-key` (`re_…`, for invite emails; press Enter to skip), and grants read access to them only to the runtime account (project Owners and Secret Manager admins can still read them)
 
 Running setup and deploy needs a project Owner, or equivalent roles, including `iam.serviceAccountUser` on the runtime, build, demo reset and scheduler service accounts, so that Cloud Build, Cloud Run and Cloud Scheduler can run as them. Upgrading from a version without the demo reset job: re-run setup once (deploy stops and says so if its accounts are missing).
 
@@ -410,8 +414,8 @@ PROJECT_ID=<your-project-id> STRIPE_PRICE_PRO=price_… STRIPE_PRICE_TEAM=price_
 2. **Image:** Cloud Build builds `apps/api/Dockerfile` with `apps/api/cloudbuild.yaml`, as the build service account, and pushes it to Artifact Registry tagged with the git sha (`-dirty` if the tree has changes). `BUILDER=docker` builds and pushes from your machine instead, for `linux/amd64`.
 3. **Cloud Run:**
    - runs as the runtime service account
-   - plain config in env vars: `APP_URL`, `FIREBASE_PROJECT_ID`, `STRIPE_PRICE_*`, `TRUST_PROXY_HOPS=2`
-   - Stripe keys from Secret Manager with `--set-secrets`
+   - plain config in env vars: `APP_URL`, `FIREBASE_PROJECT_ID`, `STRIPE_PRICE_*`, `TRUST_PROXY_HOPS=2`, `DEMO_ENABLED`, and `EMAIL_FROM` when set
+   - Stripe keys from Secret Manager with `--set-secrets`, plus the Resend key when `EMAIL_FROM` is set
    - scales from 0 to `MAX_INSTANCES` (default 2)
 4. **Demo reset job:** the Cloud Run Job `saas-starter-api-demo-reset` runs the same image with `node seed-demo.js --confirm` (a second entry of the api build, `apps/api/src/seed-demo.ts`), as `saas-starter-demo-reset@…`. With `DEMO_ENABLED=true`, a Cloud Scheduler job starts it daily at 04:00 UTC (`DEMO_RESET_SCHEDULE`, `DEMO_RESET_TIME_ZONE`), calling the Run API as the scheduler account. With the demo off, the schedule is paused. It never lifts an admin's ban on the demo user. To reset right away: `gcloud run jobs execute saas-starter-api-demo-reset --region=europe-west1 --project=<project-id>`.
 5. **Firebase:** Firestore rules and indexes (including the clicks TTL), then Hosting.

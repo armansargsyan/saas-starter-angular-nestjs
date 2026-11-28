@@ -6,6 +6,11 @@ export interface FirebaseConfig {
   projectId: string;
 }
 
+export interface EmailConfig {
+  resendApiKey: string;
+  from: string;
+}
+
 export interface StripeConfig {
   secretKey: string;
   webhookSecret: string;
@@ -14,7 +19,7 @@ export interface StripeConfig {
 
 /**
  * Typed access to the validated environment. Inject this instead of reading
- * `process.env`. Never log or return the Stripe values.
+ * `process.env`. Never log or return the Stripe or Resend values.
  */
 @Injectable()
 export class AppConfigService {
@@ -59,6 +64,13 @@ export class AppConfigService {
         team: this.get('STRIPE_PRICE_TEAM'),
       },
     };
+  }
+
+  /** Invite emails through Resend, or null when not configured (off). */
+  get email(): EmailConfig | null {
+    const resendApiKey = this.get('RESEND_API_KEY');
+    const from = this.get('EMAIL_FROM');
+    return resendApiKey && from ? { resendApiKey, from } : null;
   }
 
   private get<K extends keyof Env>(key: K): Env[K] {

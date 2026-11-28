@@ -18,6 +18,8 @@ import { lucideArrowLeft, lucideCopy, lucideX } from '@ng-icons/lucide';
 import {
   type AssignableRole,
   can,
+  type InviteEmailStatus,
+  INVITE_TTL_DAYS,
   PLANS,
   type Team,
   type TeamInvite,
@@ -45,7 +47,20 @@ import { WorkspaceService } from '../../core/workspace.service';
 interface SharedLink {
   email: string;
   url: string;
+  emailStatus: InviteEmailStatus;
 }
+
+/** Why the inviter is (also) shown the link, by what happened to the email. */
+const EMAIL_NOTES: Record<InviteEmailStatus, string> = {
+  sent: 'We emailed them the link. You can also copy it and send it yourself.',
+  disabled:
+    'This app doesn’t send emails, so copy the link and send it yourself.',
+  unverified:
+    'Verify your email address to send invites by email. For now, copy the link and send it yourself.',
+  daily_limit:
+    'Today’s limit for invite emails has been reached, so copy the link and send it yourself.',
+  failed: 'We couldn’t send the email, so copy the link and send it yourself.',
+};
 
 @Component({
   selector: 'app-team-page',
@@ -139,6 +154,7 @@ export class TeamPage {
   protected readonly inviteRole = signal<AssignableRole>('member');
   protected readonly inviteError = signal<string | null>(null);
   protected readonly link = signal<SharedLink | null>(null);
+  protected readonly inviteTtlDays = INVITE_TTL_DAYS;
   protected readonly busy = signal<string | null>(null);
   /** Visible failures, dismissible. */
   protected readonly notice = signal<string | null>(null);
@@ -292,6 +308,10 @@ export class TeamPage {
     this.invites.reload();
   }
 
+  protected emailNote(status: InviteEmailStatus): string {
+    return EMAIL_NOTES[status];
+  }
+
   protected async copyLink(): Promise<void> {
     const link = this.link();
     if (!link) return;
@@ -331,12 +351,12 @@ export class TeamPage {
       );
       return false;
     }
-    this.link.set({
-      email: result.value.invite.email,
-      url: result.value.acceptUrl,
-    });
+    const { invite, acceptUrl, emailStatus } = result.value;
+    this.link.set({ email: invite.email, url: acceptUrl, emailStatus });
     this.announcement.set(
-      `Invite link for ${result.value.invite.email} is ready to share.`,
+      emailStatus === 'sent'
+        ? `Invite emailed to ${invite.email}. The link is also ready to copy.`
+        : `Invite link for ${invite.email} is ready to share.`,
     );
     this.invites.reload();
     this.focus('#invite-link');

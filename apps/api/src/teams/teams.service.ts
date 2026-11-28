@@ -3,6 +3,7 @@ import {
   ForbiddenException,
   GoneException,
   Injectable,
+  Logger,
   NotFoundException,
 } from '@nestjs/common';
 import {
@@ -12,6 +13,7 @@ import {
   type CreateInviteResponse,
   effectivePlanId,
   INVITE_TTL_DAYS,
+  type InviteEmailStatus,
   type InvitePreview,
   type PlanId,
   type PlanLimitErrorBody,
@@ -28,7 +30,8 @@ import { Clock } from '../common/clock';
 import { AppConfigService } from '../config/app-config.service';
 import { refuseForDemo } from '../demo/demo-guard';
 import { WorkspaceAccessService } from '../workspaces/workspace-access.service';
-import { InviteMailer } from './invite.mailer';
+import { InviteEmailQuota } from './invite-email.quota';
+import { type InviteEmail, InviteMailer } from './invite.mailer';
 import {
   createInviteToken,
   hashSecret,
@@ -53,10 +56,13 @@ const DAY_MS = 86_400_000;
  */
 @Injectable()
 export class TeamsService {
+  private readonly logger = new Logger(TeamsService.name);
+
   constructor(
     private readonly teams: TeamsRepository,
     private readonly access: WorkspaceAccessService,
     private readonly mailer: InviteMailer,
+    private readonly emailQuota: InviteEmailQuota,
     private readonly config: AppConfigService,
     private readonly clock: Clock,
   ) {}
@@ -195,13 +201,37 @@ export class TeamsService {
     // The token rides in the fragment: browsers never send it to servers, so
     // it stays out of access logs, proxies and Referer headers.
     const acceptUrl = `${this.config.appUrl}/invite#token=${encodeURIComponent(token)}`;
-    await this.mailer.send({
+    const emailStatus = await this.sendInviteEmail(user, {
+      inviteId,
       to: body.email,
       teamName: team.name,
       invitedBy: user.email,
       acceptUrl,
     });
-    return { invite: toInvite(invite), acceptUrl };
+    return { invite: toInvite(invite), acceptUrl, emailStatus };
+  }
+
+  /**
+   * Best effort: the invite already exists and the inviter has the link, so
+   * nothing here fails the request. Emails go to any address an inviter
+   * types, so only verified inviters can send them, within daily limits
+   * (per user, and for the app under the provider's free tier).
+   */
+  private async sendInviteEmail(
+    user: AuthUser,
+    email: InviteEmail,
+  ): Promise<InviteEmailStatus> {
+    if (!this.mailer.enabled) return 'disabled';
+    if (!user.email || !user.emailVerified) return 'unverified';
+    try {
+      const quota = await this.emailQuota.reserve(user.uid, this.clock.now());
+      if (quota !== 'ok') return 'daily_limit';
+    } catch {
+      // The invite exists: the inviter must still get its link.
+      this.logger.warn('Invite email quota check failed');
+      return 'failed';
+    }
+    return (await this.mailer.send(email)) ? 'sent' : 'failed';
   }
 
   async listInvites(

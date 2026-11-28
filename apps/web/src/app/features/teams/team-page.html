@@ -324,10 +324,13 @@
     </form>
     } @if (link(); as l) {
     <div hlmAlert data-testid="invite-link-box">
-      <p hlmAlertTitle>Share this link with {{ l.email }}</p>
-      <p hlmAlertDescription>
-        Emails aren’t sent yet, so copy the link and send it yourself. It works
-        once, only for that address, and expires in 7 days.
+      <p hlmAlertTitle>
+        @if (l.emailStatus === 'sent') { Invite sent to {{ l.email }} } @else {
+        Share this link with {{ l.email }} }
+      </p>
+      <p hlmAlertDescription data-testid="invite-email-note">
+        {{ emailNote(l.emailStatus) }} It works once, only for that address, and
+        expires in {{ inviteTtlDays }} days.
       </p>
       <div class="mt-3 flex gap-2">
         <label for="invite-link" class="sr-only">Invite link</label>

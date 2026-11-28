@@ -11,7 +11,7 @@ import { Global, type INestApplication, Module } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
 import { Test } from '@nestjs/testing';
 import { ThrottlerStorage, ThrottlerStorageService } from '@nestjs/throttler';
-import { DEMO_UID } from '@saas-starter/shared';
+import { DEMO_UID, INVITE_EMAILS_PER_USER_PER_DAY } from '@saas-starter/shared';
 import type {
   CreateInviteResponse,
   Team,
@@ -26,6 +26,12 @@ import { AppConfigService } from '../config/app-config.service';
 import { IdentityProvider } from '../firebase/identity.provider';
 import { WorkspacesRepository } from '../workspaces/workspaces.repository';
 import { FakeTeamsRepository } from './fake-teams.repository';
+import {
+  FakeInviteEmailQuota,
+  INVITE_EMAILS_PER_DAY,
+  InviteEmailQuota,
+} from './invite-email.quota';
+import { InviteMailer } from './invite.mailer';
 import { TeamsModule } from './teams.module';
 import { TeamsRepository } from './teams.repository';
 
@@ -65,8 +71,15 @@ const TEAM_PLAN = {
   cancelAtPeriodEnd: false,
 } as const;
 
+// Off unless a test turns it on, like an app without a Resend key.
+const mailer = {
+  enabled: false,
+  send: vi.fn(async () => true),
+};
+
 describe('teams api', () => {
   let app: INestApplication;
+  let quota = new FakeInviteEmailQuota();
   let baseUrl: string;
   const repo = new FakeTeamsRepository();
   let now = new Date('2026-06-01T12:00:00Z');
@@ -132,6 +145,13 @@ describe('teams api', () => {
       })
       .overrideProvider(Clock)
       .useValue({ now: () => now })
+      .overrideProvider(InviteMailer)
+      .useValue(mailer)
+      .overrideProvider(InviteEmailQuota)
+      .useValue({
+        reserve: (...args: Parameters<FakeInviteEmailQuota['reserve']>) =>
+          quota.reserve(...args),
+      })
       .overrideProvider(ThrottlerStorage)
       .useValue({
         increment: (
@@ -157,6 +177,9 @@ describe('teams api', () => {
     repo.members.clear();
     repo.invites.clear();
     now = new Date('2026-06-01T12:00:00Z');
+    mailer.enabled = false;
+    mailer.send.mockReset().mockResolvedValue(true);
+    quota = new FakeInviteEmailQuota();
     throttles.onApplicationShutdown();
     throttles = new ThrottlerStorageService();
   });
@@ -277,6 +300,111 @@ describe('teams api', () => {
         tokenOf(res.body).split('.')[2],
       );
       expect(JSON.stringify(listed.body)).not.toContain('secretHash');
+    });
+
+    describe('invite emails', () => {
+      const teamOfAlice = async () => {
+        const { body: team } = await call<Team>('POST', '/teams', 'alice', {
+          name: 'Acme',
+        });
+        repo.setPlan(team.id, TEAM_PLAN);
+        return team.id;
+      };
+      const invite = (teamId: string, email: string, as = 'alice') =>
+        call<CreateInviteResponse>('POST', `/teams/${teamId}/invites`, as, {
+          email,
+        });
+
+      it('sends nothing without a provider (disabled), the link still works', async () => {
+        const res = await invite(await teamOfAlice(), 'bob@example.com');
+
+        expect(res.status).toBe(201);
+        expect(res.body.emailStatus).toBe('disabled');
+        expect(mailer.send).not.toHaveBeenCalled();
+      });
+
+      it('emails the invitee the accept link (sent)', async () => {
+        mailer.enabled = true;
+        const res = await invite(await teamOfAlice(), 'Bob@Example.com');
+
+        expect(res.body.emailStatus).toBe('sent');
+        expect(mailer.send).toHaveBeenCalledWith({
+          inviteId: res.body.invite.id,
+          to: 'bob@example.com',
+          teamName: 'Acme',
+          invitedBy: 'alice@example.com',
+          acceptUrl: res.body.acceptUrl,
+        });
+      });
+
+      it('never sends for an unverified inviter', async () => {
+        mailer.enabled = true;
+        const res = await invite(
+          await teamOfAlice(),
+          'bob@example.com',
+          'alice:unverified',
+        );
+
+        expect(res.status).toBe(201);
+        expect(res.body.emailStatus).toBe('unverified');
+        expect(mailer.send).not.toHaveBeenCalled();
+      });
+
+      it('reports a provider failure without failing the invite', async () => {
+        mailer.enabled = true;
+        mailer.send.mockResolvedValue(false);
+        const res = await invite(await teamOfAlice(), 'bob@example.com');
+
+        expect(res.status).toBe(201);
+        expect(res.body.emailStatus).toBe('failed');
+      });
+
+      it('still returns the invite and its link when the quota check fails', async () => {
+        mailer.enabled = true;
+        quota.reserve = async () => {
+          throw new Error('ABORTED: too much contention');
+        };
+        const res = await invite(await teamOfAlice(), 'bob@example.com');
+
+        expect(res.status).toBe(201);
+        expect(res.body.emailStatus).toBe('failed');
+        expect(res.body.acceptUrl).toMatch(/#token=/);
+        expect(mailer.send).not.toHaveBeenCalled();
+      });
+
+      it(`allows ${INVITE_EMAILS_PER_USER_PER_DAY} emails per user per UTC day`, async () => {
+        mailer.enabled = true;
+        const teamId = await teamOfAlice();
+        // One left today.
+        quota.counts.set(
+          '2026-06-01:alice',
+          INVITE_EMAILS_PER_USER_PER_DAY - 1,
+        );
+
+        expect((await invite(teamId, 'a@example.com')).body.emailStatus).toBe(
+          'sent',
+        );
+        expect((await invite(teamId, 'b@example.com')).body.emailStatus).toBe(
+          'daily_limit',
+        );
+        expect(mailer.send).toHaveBeenCalledTimes(1);
+
+        now = new Date('2026-06-02T00:00:01Z');
+        expect((await invite(teamId, 'c@example.com')).body.emailStatus).toBe(
+          'sent',
+        );
+      });
+
+      it(`stops at ${INVITE_EMAILS_PER_DAY} emails a day for the whole app`, async () => {
+        mailer.enabled = true;
+        quota.counts.set('2026-06-01', INVITE_EMAILS_PER_DAY);
+
+        expect(
+          (await invite(await teamOfAlice(), 'bob@example.com')).body
+            .emailStatus,
+        ).toBe('daily_limit');
+        expect(mailer.send).not.toHaveBeenCalled();
+      });
     });
 
     it('needs the Team plan to add members (403 plan_limit_reached)', async () => {

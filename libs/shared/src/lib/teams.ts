@@ -115,11 +115,33 @@ export interface TeamInviteListResponse {
   items: TeamInvite[];
 }
 
+/**
+ * Whether the invite email went out. The link works either way, and the
+ * inviter can always copy it.
+ * - `sent`: handed to the email provider
+ * - `disabled`: no email provider is configured
+ * - `unverified`: the inviter's own email isn't verified yet
+ * - `daily_limit`: the inviter's (or the app's) daily email allowance is used up
+ * - `failed`: the provider refused or didn't answer
+ */
+export const INVITE_EMAIL_STATUSES = [
+  'sent',
+  'disabled',
+  'unverified',
+  'daily_limit',
+  'failed',
+] as const;
+export type InviteEmailStatus = (typeof INVITE_EMAIL_STATUSES)[number];
+
+/** Invite emails one user can send per day (UTC). */
+export const INVITE_EMAILS_PER_USER_PER_DAY = 20;
+
 /** Response of `POST /api/teams/:teamId/invites`. The token is only ever shown here. */
 export interface CreateInviteResponse {
   invite: TeamInvite;
   /** Link for the invitee: `<APP_URL>/invite#token=…` (fragment: never sent to servers). */
   acceptUrl: string;
+  emailStatus: InviteEmailStatus;
 }
 
 /** Response of `POST /api/invites/preview { token }`: what the invitee is joining. */

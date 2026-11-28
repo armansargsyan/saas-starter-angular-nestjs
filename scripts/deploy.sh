@@ -34,6 +34,9 @@ Environment:
   STRIPE_PRICE_TEAM  required for deploy: price_… of the Team plan (test mode)
   DEMO_ENABLED       true: one-click demo sign-in and its daily reset
                      (seed it first; default: false, which pauses the reset)
+  EMAIL_FROM         sender of invite emails, e.g. "SaaS Starter <invites@your.domain>"
+                     (a domain verified in Resend; needs the resend-api-key
+                     secret from setup). Unset: no emails, invites share links.
   DEMO_RESET_SCHEDULE   cron for the demo reset (default: "0 4 * * *")
   DEMO_RESET_TIME_ZONE  its time zone (default: Etc/UTC)
   REPOSITORY         Artifact Registry repository (default: saas-starter)
@@ -154,6 +157,9 @@ trap 'rm -rf "$WORK_DIR"' EXIT
 # Secret Manager secret → env var of the api.
 SECRET_STRIPE_KEY="stripe-secret-key"
 SECRET_STRIPE_WEBHOOK="stripe-webhook-secret"
+# Optional: invite emails through Resend (only with EMAIL_FROM set).
+SECRET_RESEND="resend-api-key"
+EMAIL_FROM="${EMAIL_FROM:-}"
 
 WEBHOOK_URL="${APP_URL}/api/billing/webhook"
 WEBHOOK_EVENTS=(
@@ -174,6 +180,7 @@ Artifact repo:    ${REGION}-docker.pkg.dev/${PROJECT_ID}/${REPOSITORY}
 Cloud Build:      runs as $BUILD_SA, source in gs://$BUILD_BUCKET
 App URL:          $APP_URL
 Stripe webhook:   $WEBHOOK_URL (API version $STRIPE_API_VERSION)
+Invite emails:    $([[ -n "$EMAIL_FROM" ]] && echo "Resend, from $EMAIL_FROM" || echo "off (set EMAIL_FROM to send them)")
 Demo reset:       job $DEMO_JOB (runs as $DEMO_SA), "$DEMO_RESET_SCHEDULE" ($DEMO_RESET_TIME_ZONE), started as $SCHEDULER_SA
 Dry run:          $([[ "$DRY_RUN" == 1 ]] && echo yes || echo no)
 EOF
@@ -225,9 +232,12 @@ secret_has_version() {
 # Creates the secret if missing and adds a version typed into the terminal
 # (hidden, piped to gcloud on stdin). An existing value is kept unless the
 # user asks to replace it; an empty answer skips the secret for now.
+#   ensure_secret <name> <prefix> <label> [<hint>] [optional]
+# <hint> follows the prefix in the error for a wrong value. With "optional",
+# a secret that doesn't exist yet is created only once a value is entered.
 ensure_secret() {
-  local name="$1" prefix="$2" label="$3"
-  local value answer
+  local name="$1" prefix="$2" label="$3" hint="${4:-}" optional="${5:-}"
+  local value answer exists=1
   if [[ "$DRY_RUN" == 1 ]]; then
     run gcloud secrets create "$name" --replication-policy=automatic --project="$PROJECT_ID"
     printf '+ (hidden prompt for %s) | gcloud secrets versions add %s --data-file=- --project=%s\n' \
@@ -235,7 +245,7 @@ ensure_secret() {
     return
   fi
   if ! secret_exists "$name"; then
-    run gcloud secrets create "$name" --replication-policy=automatic --project="$PROJECT_ID"
+    exists=0
   elif secret_has_version "$name"; then
     read -r -p "Secret $name already has a value. Replace it? [y/N] " answer ||
       die "setup needs an interactive terminal"
@@ -245,10 +255,18 @@ ensure_secret() {
     die "setup needs an interactive terminal"
   printf '\n'
   if [[ -z "$value" ]]; then
-    echo "Skipped $name: re-run setup before deploying."
+    if [[ "$optional" == optional ]]; then
+      echo "Skipped $name (optional)."
+    else
+      [[ "$exists" == 1 ]] ||
+        run gcloud secrets create "$name" --replication-policy=automatic --project="$PROJECT_ID"
+      echo "Skipped $name: re-run setup before deploying."
+    fi
     return 0
   fi
-  [[ "$value" == "$prefix"?* ]] || die "$name must start with $prefix (test mode only)"
+  [[ "$value" == "$prefix"?* ]] || die "$name must start with $prefix${hint:+ ($hint)}"
+  [[ "$exists" == 1 ]] ||
+    run gcloud secrets create "$name" --replication-policy=automatic --project="$PROJECT_ID"
   printf '+ (hidden value) | gcloud secrets versions add %s --data-file=-\n' "$name"
   printf '%s' "$value" | gcloud secrets versions add "$name" --data-file=- --project="$PROJECT_ID"
   unset value
@@ -360,11 +378,19 @@ EOF
   ensure_service_account "$SCHEDULER_SA" "$SCHEDULER_SA_NAME" "saas-starter demo reset trigger (Cloud Scheduler)"
 
   log "Stripe secrets (test mode)"
-  ensure_secret "$SECRET_STRIPE_KEY" "sk_test_" "the Stripe test secret key"
+  ensure_secret "$SECRET_STRIPE_KEY" "sk_test_" "the Stripe test secret key" "test mode only"
   print_webhook_steps
-  ensure_secret "$SECRET_STRIPE_WEBHOOK" "whsec_" "the webhook signing secret"
+  ensure_secret "$SECRET_STRIPE_WEBHOOK" "whsec_" "the webhook signing secret" "test mode only"
   grant_secret_access "$SECRET_STRIPE_KEY"
   grant_secret_access "$SECRET_STRIPE_WEBHOOK"
+
+  log "Resend API key (optional: invite emails)"
+  # Skip it (Enter) to keep invites link-only; deploy sends emails only
+  # with EMAIL_FROM set.
+  ensure_secret "$SECRET_RESEND" "re_" "the Resend API key" "" optional
+  if [[ "$DRY_RUN" == 1 ]] || secret_exists "$SECRET_RESEND"; then
+    grant_secret_access "$SECRET_RESEND"
+  fi
 
   log "Setup done. Next: scripts/deploy.sh deploy"
 }
@@ -434,6 +460,13 @@ cmd_deploy() {
   DEMO_ENABLED="${DEMO_ENABLED:-false}"
   [[ "$DEMO_ENABLED" == true || "$DEMO_ENABLED" == false ]] ||
     die "DEMO_ENABLED must be true or false"
+  # gcloud splits --set-env-vars on commas.
+  [[ "$EMAIL_FROM" != *,* ]] || die "EMAIL_FROM must not contain a comma"
+  local email_env="" email_secret=""
+  if [[ -n "$EMAIL_FROM" ]]; then
+    email_env=",EMAIL_FROM=${EMAIL_FROM}"
+    email_secret=",RESEND_API_KEY=${SECRET_RESEND}:latest"
+  fi
 
   if [[ "$DRY_RUN" != 1 ]]; then
     local name
@@ -441,6 +474,10 @@ cmd_deploy() {
       secret_has_version "$name" ||
         die "secret $name has no value in $PROJECT_ID; run: PROJECT_ID=$PROJECT_ID scripts/deploy.sh setup"
     done
+    if [[ -n "$EMAIL_FROM" ]]; then
+      secret_has_version "$SECRET_RESEND" ||
+        die "EMAIL_FROM is set but secret $SECRET_RESEND has no value; run: PROJECT_ID=$PROJECT_ID scripts/deploy.sh setup"
+    fi
     for name in "$DEMO_SA" "$SCHEDULER_SA"; do
       gcloud iam service-accounts describe "$name" --project="$PROJECT_ID" >/dev/null 2>&1 ||
         die "service account $name is missing (new in this version); run: PROJECT_ID=$PROJECT_ID scripts/deploy.sh setup"
@@ -492,8 +529,8 @@ cmd_deploy() {
     --ingress=all \
     --cpu=1 --memory=512Mi --concurrency=80 --timeout=60s \
     --min-instances=0 --max-instances="$MAX_INSTANCES" \
-    --set-env-vars="NODE_ENV=production,APP_URL=${APP_URL},FIREBASE_PROJECT_ID=${PROJECT_ID},TRUST_PROXY_HOPS=${TRUST_PROXY_HOPS},STRIPE_PRICE_PRO=${STRIPE_PRICE_PRO},STRIPE_PRICE_TEAM=${STRIPE_PRICE_TEAM},DEMO_ENABLED=${DEMO_ENABLED}" \
-    --set-secrets="STRIPE_SECRET_KEY=${SECRET_STRIPE_KEY}:latest,STRIPE_WEBHOOK_SECRET=${SECRET_STRIPE_WEBHOOK}:latest" \
+    --set-env-vars="NODE_ENV=production,APP_URL=${APP_URL},FIREBASE_PROJECT_ID=${PROJECT_ID},TRUST_PROXY_HOPS=${TRUST_PROXY_HOPS},STRIPE_PRICE_PRO=${STRIPE_PRICE_PRO},STRIPE_PRICE_TEAM=${STRIPE_PRICE_TEAM},DEMO_ENABLED=${DEMO_ENABLED}${email_env}" \
+    --set-secrets="STRIPE_SECRET_KEY=${SECRET_STRIPE_KEY}:latest,STRIPE_WEBHOOK_SECRET=${SECRET_STRIPE_WEBHOOK}:latest${email_secret}" \
     --quiet
 
   deploy_demo_reset "$image"
