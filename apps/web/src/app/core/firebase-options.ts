@@ -24,7 +24,8 @@ export const FIREBASE_OPTIONS = new InjectionToken<FirebaseOptions>(
 
 /**
  * Served by Firebase Hosting for the deployed app. In local dev it is a
- * gitignored file generated with `npm run firebase:web-config`.
+ * gitignored file generated with `npm run firebase:web-config:emulator`
+ * (emulators), or `PROJECT_ID=… npm run firebase:web-config` (a real project).
  */
 export const FIREBASE_CONFIG_URL = '/__/firebase/init.json';
 
@@ -62,7 +63,8 @@ export async function loadFirebaseOptions(
   const fail = (reason: string) =>
     new Error(
       `Could not load Firebase config from ${FIREBASE_CONFIG_URL} (${reason}). ` +
-        'It is served by Firebase Hosting; in local dev, run `npm run firebase:web-config`.',
+        'It is served by Firebase Hosting; in local dev, run `npm run firebase:web-config:emulator` ' +
+        '(or `PROJECT_ID=… npm run firebase:web-config` for a real project).',
     );
 
   const res = await fetchFn(FIREBASE_CONFIG_URL, { cache: 'no-cache' });

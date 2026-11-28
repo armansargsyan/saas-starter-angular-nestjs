@@ -113,7 +113,7 @@ Fill in `.env` for the emulators (every value here is a local placeholder):
 
 ```sh
 APP_URL=http://localhost:4200
-FIREBASE_PROJECT_ID=saas-starter-demo-as        # the id in .firebaserc
+FIREBASE_PROJECT_ID=demo-saas-starter           # the id in .firebaserc
 FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:9099
 FIRESTORE_EMULATOR_HOST=127.0.0.1:8080
 DEMO_ENABLED=true
@@ -180,10 +180,10 @@ CI (`.github/workflows/ci.yml`) runs on pull requests and on pushes to `main`: `
 ### Firebase
 
 Requires the [Firebase CLI](https://firebase.google.com/docs/cli) (`firebase login`) and Java 21+ for the emulators.
-The project is set in `.firebaserc`, with Firestore in `europe-west1`.
+`.firebaserc` names `demo-saas-starter`, an emulator-only project: the `demo-` prefix keeps the emulators fully offline, and it means a fresh clone can never reach a real Firebase project by accident. Commands for a real project take its id explicitly (`PROJECT_ID=…` for `scripts/deploy.sh` and the web config below, `FIREBASE_PROJECT_ID` for the api and its scripts). Firestore lives in `europe-west1`.
 
 ```sh
-npm run firebase:web-config   # writes the web app's public config for local dev (gitignored)
+PROJECT_ID=<your-project-id> npm run firebase:web-config   # the real project's public web config for local dev (gitignored; POSIX shell, so on Windows use WSL or Git Bash)
 npm run emulators             # Auth :9099, Firestore :8080, emulator UI :4000
 ```
 
@@ -199,7 +199,7 @@ npm start
 ```
 
 - Verification and reset emails are not sent: their links are listed by the emulator at `http://127.0.0.1:9099/emulator/v1/projects/<project>/oobCodes`.
-- Run `npm run firebase:web-config` to switch back to the real project.
+- Run `PROJECT_ID=<your-project-id> npm run firebase:web-config` to switch back to a real project.
 
 **Web app routes:**
 
