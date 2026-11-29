@@ -9,7 +9,9 @@ export interface ProviderSubscription {
   priceId: string | null;
   /** `metadata.workspaceId`, set at checkout. */
   workspaceId: string | null;
+  /** End of paid access: the period end, or an earlier scheduled cancellation. */
   currentPeriodEnd: Date | null;
+  /** Won't renew: access ends at `currentPeriodEnd`. */
   cancelAtPeriodEnd: boolean;
   /** Recurring amount in the smallest currency unit, for MRR stats. */
   amount: number | null;

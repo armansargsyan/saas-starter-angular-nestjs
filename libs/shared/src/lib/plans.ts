@@ -19,7 +19,9 @@ export type PlanStatus = (typeof PLAN_STATUSES)[number];
 export interface WorkspacePlan {
   id: PlanId;
   status: PlanStatus;
+  /** End of paid access: the period end, or an earlier scheduled cancellation. */
   currentPeriodEnd: string | null;
+  /** Won't renew: access ends at `currentPeriodEnd`. */
   cancelAtPeriodEnd: boolean;
 }
 
