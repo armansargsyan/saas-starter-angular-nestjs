@@ -286,6 +286,52 @@ export class AuthService {
     await mod.sendEmailVerification(user, this.continueUrl('/verify-email'));
   }
 
+  /**
+   * Applies an emailed one-time code (verify email, undo an email change).
+   * If the signed-in user is the account the code is for (`emails`: its
+   * address, and the one it's changing from), they're re-read so the app
+   * and the api's token see the change. Best effort: the code is used up
+   * either way, so a failed re-read must not look like a failed link (the
+   * verify page re-checks later).
+   */
+  async applyActionCode(
+    code: string,
+    emails: readonly (string | null)[] = [],
+  ): Promise<void> {
+    const { mod, auth } = await this.module();
+    await mod.applyActionCode(auth, code);
+    const current = auth.currentUser?.email?.toLowerCase();
+    if (current && emails.some((e) => e?.toLowerCase() === current)) {
+      await this.reloadUser().catch(() => undefined);
+    }
+  }
+
+  /** What an emailed code does and for which address, without using it. */
+  async checkActionCode(code: string): Promise<{
+    operation: string;
+    email: string | null;
+    previousEmail: string | null;
+  }> {
+    const { mod, auth } = await this.module();
+    const info = await mod.checkActionCode(auth, code);
+    return {
+      operation: info.operation,
+      email: info.data.email ?? null,
+      previousEmail: info.data.previousEmail ?? null,
+    };
+  }
+
+  /** The account a password-reset code belongs to (throws if it's invalid). */
+  async verifyPasswordResetCode(code: string): Promise<string> {
+    const { mod, auth } = await this.module();
+    return mod.verifyPasswordResetCode(auth, code);
+  }
+
+  async confirmPasswordReset(code: string, password: string): Promise<void> {
+    const { mod, auth } = await this.module();
+    await mod.confirmPasswordReset(auth, code, password);
+  }
+
   /** Re-reads the user (e.g. after clicking the verification link elsewhere). */
   async reloadUser(): Promise<SessionUser | null> {
     const user = (await this.auth()).currentUser;
