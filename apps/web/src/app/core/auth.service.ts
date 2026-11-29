@@ -197,11 +197,8 @@ export class AuthService {
     } catch {
       // The name can be set later in settings.
     }
-    try {
-      await mod.sendEmailVerification(user, this.continueUrl('/verify-email'));
-    } catch {
-      // Resend on /verify-email.
-    }
+    // The verification email is sent by the caller (AccountEmails): from
+    // the app's own domain when configured, else by Firebase.
   }
 
   /**
@@ -261,7 +258,10 @@ export class AuthService {
     return this.module().then((loaded) => this.popup(loaded));
   }
 
-  /** Always resolves the same way whether or not the account exists. */
+  /**
+   * Firebase's own reset email (AccountEmails' fallback). Always resolves
+   * the same way whether or not the account exists.
+   */
   async sendPasswordReset(email: string): Promise<void> {
     const { mod, auth } = await this.module();
     try {
@@ -273,8 +273,9 @@ export class AuthService {
   }
 
   /**
-   * Refused while impersonating: it would email the user as them. Checked
-   * on the token itself, not on claims() (which may not be read yet).
+   * Firebase's own verification email (AccountEmails' fallback). Refused
+   * while impersonating: it would email the user as them. Checked on the
+   * token itself, not on claims() (which may not be read yet).
    */
   async resendVerification(): Promise<void> {
     if (this.impersonatedBy()) throw readOnlyError();

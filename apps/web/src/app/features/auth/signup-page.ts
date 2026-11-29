@@ -22,6 +22,7 @@ import { HlmSeparatorImports } from '@spartan-ng/helm/separator';
 import { authErrorMessage } from '../../core/auth-errors';
 import { safeRedirect } from '../../core/auth.guards';
 import { AuthService } from '../../core/auth.service';
+import { AccountEmails } from '../../core/account-emails';
 import { BillingService } from '../../core/billing.service';
 import { AuthCard } from './auth-card';
 import { FormField } from './form-field';
@@ -30,6 +31,8 @@ import { focusFirstInvalid } from './focus-first-invalid';
 import { GoogleButton } from './google-button';
 
 export const MAX_NAME_LENGTH = 80;
+/** How long leaving for Checkout waits for the verification email request. */
+const VERIFICATION_EMAIL_WAIT_MS = 3000;
 
 @Component({
   selector: 'app-signup-page',
@@ -49,6 +52,7 @@ export const MAX_NAME_LENGTH = 80;
 })
 export class SignupPage {
   private readonly auth = inject(AuthService);
+  private readonly emails = inject(AccountEmails);
   private readonly billing = inject(BillingService);
   private readonly router = inject(Router);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
@@ -85,6 +89,8 @@ export class SignupPage {
   protected readonly submitted = signal(false);
   /** Account created, but Stripe Checkout couldn't start. */
   protected readonly checkoutFailed = signal(false);
+  /** The verification email request started by an email sign-up. */
+  private verificationEmail: Promise<void> | null = null;
 
   protected fieldError(name: 'name' | 'email' | 'password'): string | null {
     const control = this.form.controls[name];
@@ -108,9 +114,15 @@ export class SignupPage {
     }
     if (this.busy()) return;
     const { name, email, password } = this.form.getRawValue();
-    await this.run('email', () =>
-      this.auth.signUpWithEmail(email.trim(), password, name.trim()),
-    );
+    await this.run('email', async () => {
+      await this.auth.signUpWithEmail(email.trim(), password, name.trim());
+      // Not awaited here: the account exists, so move on while the email
+      // goes out (best effort: /verify-email can send it again). Leaving
+      // for Stripe would cancel it, so that path waits for it, briefly.
+      this.verificationEmail = this.emails
+        .sendVerification()
+        .catch(() => undefined);
+    });
   }
 
   protected google(): Promise<void> {
@@ -147,6 +159,12 @@ export class SignupPage {
     const plan = this.chosenPlan()?.id;
     const uid = this.auth.user()?.uid;
     if (plan === 'pro' && uid) {
+      await Promise.race([
+        this.verificationEmail,
+        new Promise((resolve) =>
+          setTimeout(resolve, VERIFICATION_EMAIL_WAIT_MS),
+        ),
+      ]);
       const outcome = await this.billing.startCheckout({
         workspaceId: uid,
         plan: 'pro',

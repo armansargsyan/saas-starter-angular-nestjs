@@ -181,11 +181,8 @@ describe('AuthService', () => {
     expect(fb.mod.signInWithPopup).toHaveBeenCalledTimes(1);
   });
 
-  it('keeps a new account even if the name or verification email fails', async () => {
+  it('keeps a new account even if setting the name fails, leaving the email to AccountEmails', async () => {
     fb.mod.updateProfile.mockRejectedValueOnce(new Error('nope'));
-    fb.mod.sendEmailVerification.mockRejectedValueOnce({
-      code: 'auth/too-many-requests',
-    });
     const auth = create();
     await settle();
 
@@ -193,10 +190,7 @@ describe('AuthService', () => {
       auth.signUpWithEmail('ada@example.com', 'pw', 'Ada'),
     ).resolves.toBeUndefined();
     expect(auth.user()?.uid).toBe('u1');
-    expect(fb.mod.sendEmailVerification).toHaveBeenCalledWith(
-      expect.anything(),
-      { url: `${location.origin}/verify-email` },
-    );
+    expect(fb.mod.sendEmailVerification).not.toHaveBeenCalled();
   });
 
   it('does not reveal unknown accounts on password reset, but reports other errors', async () => {

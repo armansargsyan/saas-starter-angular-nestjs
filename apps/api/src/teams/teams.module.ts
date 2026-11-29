@@ -1,12 +1,9 @@
 import { Module } from '@nestjs/common';
 import { Clock } from '../common/clock';
 import { RateLimitModule } from '../common/rate-limit.module';
+import { EmailModule } from '../email/email.module';
 import { WorkspacesModule } from '../workspaces/workspaces.module';
 import { AppConfigService } from '../config/app-config.service';
-import {
-  FirestoreInviteEmailQuota,
-  InviteEmailQuota,
-} from './invite-email.quota';
 import {
   InviteMailer,
   NoopInviteMailer,
@@ -26,7 +23,7 @@ export function createInviteMailer(
 }
 
 @Module({
-  imports: [WorkspacesModule, RateLimitModule],
+  imports: [WorkspacesModule, RateLimitModule, EmailModule],
   controllers: [TeamsController, InvitesController],
   providers: [
     TeamsService,
@@ -37,7 +34,6 @@ export function createInviteMailer(
       inject: [AppConfigService],
       useFactory: createInviteMailer,
     },
-    { provide: InviteEmailQuota, useClass: FirestoreInviteEmailQuota },
   ],
 })
 export class TeamsModule {}

@@ -17,7 +17,7 @@ import { HlmAlertImports } from '@spartan-ng/helm/alert';
 import { HlmButtonImports } from '@spartan-ng/helm/button';
 import { HlmInputImports } from '@spartan-ng/helm/input';
 import { authErrorMessage } from '../../core/auth-errors';
-import { AuthService } from '../../core/auth.service';
+import { AccountEmails } from '../../core/account-emails';
 import { AuthCard } from './auth-card';
 import { focusFirstInvalid } from './focus-first-invalid';
 import { FormField } from './form-field';
@@ -100,7 +100,7 @@ import { FormField } from './form-field';
   `,
 })
 export class ResetPasswordPage {
-  private readonly auth = inject(AuthService);
+  private readonly emails = inject(AccountEmails);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
   private readonly injector = inject(Injector);
 
@@ -131,7 +131,7 @@ export class ResetPasswordPage {
     this.busy.set(true);
     this.error.set(null);
     try {
-      await this.auth.sendPasswordReset(email);
+      await this.emails.requestPasswordReset(email);
       this.sentTo.set(email);
       // The form (and its focused button) is gone: move focus to the message.
       afterNextRender(

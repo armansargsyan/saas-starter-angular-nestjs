@@ -13,6 +13,7 @@ import { Router, RouterLink } from '@angular/router';
 import { HlmAlertImports } from '@spartan-ng/helm/alert';
 import { HlmButtonImports } from '@spartan-ng/helm/button';
 import { authErrorMessage } from '../../core/auth-errors';
+import { AccountEmails } from '../../core/account-emails';
 import { AuthService } from '../../core/auth.service';
 import { PendingInvite } from '../../core/pending-invite';
 import { AuthCard } from './auth-card';
@@ -98,6 +99,7 @@ export const RESEND_COOLDOWN_S = 30;
 })
 export class VerifyEmailPage implements OnInit {
   protected readonly auth = inject(AuthService);
+  private readonly emails = inject(AccountEmails);
   private readonly router = inject(Router);
   private readonly pendingInvite = inject(PendingInvite);
   protected readonly invitePending = this.pendingInvite.get() !== null;
@@ -151,7 +153,7 @@ export class VerifyEmailPage implements OnInit {
     if (this.sending() || this.cooldown() > 0) return;
     this.sending.set(true);
     try {
-      await this.auth.resendVerification();
+      await this.emails.sendVerification();
       this.status.set('Sent. Check your inbox (and spam folder).');
       this.startCooldown();
     } catch (err) {
