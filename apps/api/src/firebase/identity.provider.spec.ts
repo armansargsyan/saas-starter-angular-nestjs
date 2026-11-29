@@ -172,6 +172,7 @@ describe('createEmailActionCode', () => {
       .fn()
       .mockResolvedValue(link('reset-code'));
     const p = provider({
+      getUserByEmail: vi.fn().mockResolvedValue({ uid: 'u1' }),
       generateEmailVerificationLink,
       generatePasswordResetLink,
     });
@@ -186,13 +187,33 @@ describe('createEmailActionCode', () => {
     expect(generatePasswordResetLink).toHaveBeenCalledWith('a@example.com');
   });
 
-  it('is null for an unknown address, and rethrows anything else', async () => {
+  it('is null for an unknown address, looked up before any link is made', async () => {
+    const generatePasswordResetLink = vi.fn();
+    const p = provider({
+      getUserByEmail: vi
+        .fn()
+        .mockRejectedValue({ code: 'auth/user-not-found' }),
+      generatePasswordResetLink,
+    });
+
+    expect(
+      await p.createEmailActionCode('resetPassword', 'x@example.com'),
+    ).toBeNull();
+    // Firebase answers an unknown address here with a generic internal
+    // error, which must not be mistaken for "no account" (or vice versa).
+    expect(generatePasswordResetLink).not.toHaveBeenCalled();
+  });
+
+  it('is null when the account disappears in between, and rethrows anything else', async () => {
     const generatePasswordResetLink = vi
       .fn()
       .mockRejectedValueOnce({ code: 'auth/email-not-found' })
       .mockRejectedValueOnce({ code: 'auth/user-not-found' })
       .mockRejectedValueOnce(new Error('down'));
-    const p = provider({ generatePasswordResetLink });
+    const p = provider({
+      getUserByEmail: vi.fn().mockResolvedValue({ uid: 'u1' }),
+      generatePasswordResetLink,
+    });
 
     expect(
       await p.createEmailActionCode('resetPassword', 'x@example.com'),

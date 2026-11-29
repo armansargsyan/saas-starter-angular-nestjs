@@ -164,6 +164,11 @@ export class FirebaseIdentityProvider extends IdentityProvider {
   ): Promise<string | null> {
     let link: string;
     try {
+      // Looked up first: for an unknown address, generatePasswordResetLink
+      // doesn't say so (with email enumeration protection on, it fails with
+      // a generic auth/internal-error), which can't be told apart from a
+      // real failure.
+      await this.auth.getUserByEmail(email);
       link =
         kind === 'verifyEmail'
           ? await this.auth.generateEmailVerificationLink(email)
