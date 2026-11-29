@@ -27,10 +27,10 @@ import { IdentityProvider } from '../firebase/identity.provider';
 import { WorkspacesRepository } from '../workspaces/workspaces.repository';
 import { FakeTeamsRepository } from './fake-teams.repository';
 import {
-  FakeInviteEmailQuota,
-  INVITE_EMAILS_PER_DAY,
-  InviteEmailQuota,
-} from './invite-email.quota';
+  EMAILS_PER_DAY,
+  EmailQuota,
+  FakeEmailQuota,
+} from '../email/email-quota';
 import { InviteMailer } from './invite.mailer';
 import { TeamsModule } from './teams.module';
 import { TeamsRepository } from './teams.repository';
@@ -79,7 +79,7 @@ const mailer = {
 
 describe('teams api', () => {
   let app: INestApplication;
-  let quota = new FakeInviteEmailQuota();
+  let quota = new FakeEmailQuota();
   let baseUrl: string;
   const repo = new FakeTeamsRepository();
   let now = new Date('2026-06-01T12:00:00Z');
@@ -147,9 +147,9 @@ describe('teams api', () => {
       .useValue({ now: () => now })
       .overrideProvider(InviteMailer)
       .useValue(mailer)
-      .overrideProvider(InviteEmailQuota)
+      .overrideProvider(EmailQuota)
       .useValue({
-        reserve: (...args: Parameters<FakeInviteEmailQuota['reserve']>) =>
+        reserve: (...args: Parameters<FakeEmailQuota['reserve']>) =>
           quota.reserve(...args),
       })
       .overrideProvider(ThrottlerStorage)
@@ -179,7 +179,7 @@ describe('teams api', () => {
     now = new Date('2026-06-01T12:00:00Z');
     mailer.enabled = false;
     mailer.send.mockReset().mockResolvedValue(true);
-    quota = new FakeInviteEmailQuota();
+    quota = new FakeEmailQuota();
     throttles.onApplicationShutdown();
     throttles = new ThrottlerStorageService();
   });
@@ -377,7 +377,7 @@ describe('teams api', () => {
         const teamId = await teamOfAlice();
         // One left today.
         quota.counts.set(
-          '2026-06-01:alice',
+          '2026-06-01:invite:alice',
           INVITE_EMAILS_PER_USER_PER_DAY - 1,
         );
 
@@ -395,9 +395,9 @@ describe('teams api', () => {
         );
       });
 
-      it(`stops at ${INVITE_EMAILS_PER_DAY} emails a day for the whole app`, async () => {
+      it(`stops at ${EMAILS_PER_DAY} emails a day for the whole app`, async () => {
         mailer.enabled = true;
-        quota.counts.set('2026-06-01', INVITE_EMAILS_PER_DAY);
+        quota.counts.set('2026-06-01', EMAILS_PER_DAY);
 
         expect(
           (await invite(await teamOfAlice(), 'bob@example.com')).body

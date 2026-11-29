@@ -8,9 +8,11 @@ import {
   withComponentInputBinding,
 } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
+import { FakeAccountEmails } from '../../../testing/fake-account-emails';
 import { FakeAuth } from '../../../testing/fake-auth';
 import { fakeDemo } from '../../../testing/fake-demo';
 import { settle } from '../../../testing/settle';
+import { AccountEmails } from '../../core/account-emails';
 import { AuthService } from '../../core/auth.service';
 import { BillingService } from '../../core/billing.service';
 import { DemoService } from '../../core/demo.service';
@@ -25,12 +27,14 @@ class DashboardStub {}
 
 describe('auth pages', () => {
   let auth: FakeAuth;
+  let emails: FakeAccountEmails;
   let billing: { startCheckout: ReturnType<typeof vi.fn> };
   let harness: RouterTestingHarness;
   let router: Router;
 
   beforeEach(async () => {
     auth = new FakeAuth();
+    emails = new FakeAccountEmails();
     billing = { startCheckout: vi.fn().mockResolvedValue({ ok: true }) };
     TestBed.configureTestingModule({
       providers: [
@@ -53,6 +57,7 @@ describe('auth pages', () => {
         provideHttpClient(),
         provideHttpClientTesting(),
         { provide: AuthService, useValue: auth },
+        { provide: AccountEmails, useValue: emails },
         { provide: BillingService, useValue: billing },
         fakeDemo(),
       ],
@@ -243,7 +248,29 @@ describe('auth pages', () => {
         'long-enough',
         'Ada',
       );
+      expect(emails.sendVerification).toHaveBeenCalledTimes(1);
       expect(router.url).toBe('/verify-email?sent=1');
+    });
+
+    it('moves on without waiting for the verification email', async () => {
+      emails.sendVerification.mockReturnValueOnce(new Promise(() => undefined));
+      await harness.navigateByUrl('/signup');
+      type('email', 'ada@example.com');
+      type('password', 'long-enough');
+      await submit();
+
+      expect(router.url).toBe('/verify-email?sent=1');
+    });
+
+    it('still continues when the verification email can’t be sent', async () => {
+      emails.sendVerification.mockRejectedValueOnce(new Error('down'));
+      await harness.navigateByUrl('/signup');
+      type('email', 'ada@example.com');
+      type('password', 'long-enough');
+      await submit();
+
+      expect(router.url).toBe('/verify-email?sent=1');
+      expect(q('[data-testid="auth-error"]')).toBeNull();
     });
 
     it('goes straight to Checkout after choosing Pro', async () => {
@@ -257,6 +284,22 @@ describe('auth pages', () => {
         workspaceId: 'u1',
         plan: 'pro',
       });
+    });
+
+    it('lets the verification email request finish before leaving for Checkout', async () => {
+      let finish = () => undefined as void;
+      emails.sendVerification.mockReturnValueOnce(
+        new Promise<void>((resolve) => (finish = resolve)),
+      );
+      await harness.navigateByUrl('/signup?plan=pro');
+      type('email', 'ada@example.com');
+      type('password', 'long-enough');
+      await submit();
+      expect(billing.startCheckout).not.toHaveBeenCalled();
+
+      finish();
+      await settle();
+      expect(billing.startCheckout).toHaveBeenCalledTimes(1);
     });
 
     it('says so when Checkout can’t start after creating the account', async () => {
@@ -310,7 +353,9 @@ describe('auth pages', () => {
       await submit();
       await harness.fixture.whenStable();
 
-      expect(auth.sendPasswordReset).toHaveBeenCalledWith('ada@example.com');
+      expect(emails.requestPasswordReset).toHaveBeenCalledWith(
+        'ada@example.com',
+      );
       expect(q('[role="status"] [data-testid="sent"]')?.textContent).toContain(
         'If an account exists',
       );
@@ -329,7 +374,7 @@ describe('auth pages', () => {
       await settle();
       expect(router.url).toBe('/dashboard');
       expect(auth.reloadUser).not.toHaveBeenCalled();
-      expect(auth.resendVerification).not.toHaveBeenCalled();
+      expect(emails.sendVerification).not.toHaveBeenCalled();
     });
 
     it('leaves once the claims show the session is impersonated', async () => {
@@ -392,7 +437,7 @@ describe('auth pages', () => {
       q('[data-testid="resend"]')?.click();
       q('[data-testid="resend"]')?.click(); // double click: sent once
       await settle();
-      expect(auth.resendVerification).toHaveBeenCalledTimes(1);
+      expect(emails.sendVerification).toHaveBeenCalledTimes(1);
     });
 
     it('right after sign-up, rate limits resending with a visible countdown', async () => {
@@ -403,13 +448,13 @@ describe('auth pages', () => {
           'Resend in 30s',
         );
         q('[data-testid="resend"]')?.click();
-        expect(auth.resendVerification).not.toHaveBeenCalled();
+        expect(emails.sendVerification).not.toHaveBeenCalled();
 
         vi.advanceTimersByTime(30_000);
         harness.detectChanges();
         q('[data-testid="resend"]')?.click();
         await vi.runOnlyPendingTimersAsync();
-        expect(auth.resendVerification).toHaveBeenCalledTimes(1);
+        expect(emails.sendVerification).toHaveBeenCalledTimes(1);
       } finally {
         vi.useRealTimers();
       }

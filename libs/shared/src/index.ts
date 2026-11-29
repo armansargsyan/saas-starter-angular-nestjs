@@ -1,4 +1,5 @@
 export * from './lib/account';
+export * from './lib/account-emails';
 export * from './lib/admin';
 export * from './lib/auth';
 export * from './lib/billing';

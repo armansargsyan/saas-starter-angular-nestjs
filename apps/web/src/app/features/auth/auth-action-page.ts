@@ -21,6 +21,7 @@ import { HlmButtonImports } from '@spartan-ng/helm/button';
 import { HlmInputImports } from '@spartan-ng/helm/input';
 import { authErrorMessage } from '../../core/auth-errors';
 import { safeRedirect } from '../../core/auth.guards';
+import { AccountEmails } from '../../core/account-emails';
 import { AuthService } from '../../core/auth.service';
 import { PendingInvite } from '../../core/pending-invite';
 import { AuthCard } from './auth-card';
@@ -42,10 +43,11 @@ const HEADINGS: Record<View, string> = {
 };
 
 /**
- * Where the links in Firebase Auth's emails land (the project's custom
- * action URL): verify an email, reset a password, undo an email change. It
- * replaces Firebase's hosted page so every step looks like the rest of the
- * app. Firebase adds `mode`, `oobCode` and `continueUrl` to the link.
+ * Where emailed account links land: verify an email, reset a password, undo
+ * an email change. The api's own emails link here (see AccountEmails), with
+ * Firebase's `mode`, `oobCode` and `continueUrl` parameters, so every step
+ * looks like the rest of the app. (When the app falls back to Firebase's
+ * own emails, those open Firebase's hosted page instead.)
  */
 @Component({
   selector: 'app-auth-action-page',
@@ -226,6 +228,7 @@ const HEADINGS: Record<View, string> = {
 })
 export class AuthActionPage implements OnInit {
   protected readonly auth = inject(AuthService);
+  private readonly emails = inject(AccountEmails);
   private readonly router = inject(Router);
   private readonly pendingInvite = inject(PendingInvite);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
@@ -419,7 +422,7 @@ export class AuthActionPage implements OnInit {
     this.busy.set(true);
     this.error.set(null);
     try {
-      await this.auth.sendPasswordReset(email);
+      await this.emails.requestPasswordReset(email);
       this.notice.set('Sent. Check your inbox (and spam folder).');
     } catch (err) {
       // Not in notice(): that would disable the button, with no retry.

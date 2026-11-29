@@ -12,6 +12,8 @@ export const RATE_LIMITS = {
   teamWrites: { ttl: 60_000, limit: 30 },
   /** Profile edits and account deletion. */
   account: { ttl: 60_000, limit: 10 },
+  /** Verification and password-reset emails (reset is public: per IP). */
+  accountEmails: { ttl: 60_000, limit: 5 },
   /** Demo sign-ins (public: per IP). */
   demo: { ttl: 60_000, limit: 10 },
 } as const;

@@ -135,7 +135,7 @@ npm start                               # api :3000, web http://localhost:4200
 
 Open http://localhost:4200 and click **Try the live demo**, or sign up with any email. Short links (`/r/<code>`) work too: the dev server proxies them to the api.
 
-- **Verification emails** aren't sent: their links are listed by the Auth emulator (see [Firebase](#firebase)).
+- **Verification emails** go through Firebase's emulator (unless Resend is set up in `.env`): it doesn't send them, it lists their links (see [Firebase](#firebase)).
 - **Admin:** verify your email first, then run `npx nx grant-admin api -- <your email>` and sign in again.
 - **Emulator data isn't kept:** after restarting `npm run emulators`, run `npx nx seed-demo api` again.
 
@@ -204,8 +204,9 @@ npm start
 **Web app routes:**
 
 - `/login` and `/signup` (email/password or Google) send signed-in users to the dashboard.
-- `/reset-password` sends a Firebase reset email.
+- `/reset-password` sends a password-reset email (see [Account emails](#account-emails)).
 - `/verify-email` is for password accounts.
+- `/auth/action` is where emailed links land: verify an email, choose a new password, or undo an email change.
 - Signed-in pages redirect to `/login?redirect=…`.
 - Admin pages also need the `admin` claim. The api checks every admin call itself, too.
 
@@ -213,6 +214,7 @@ npm start
 
 - **Authentication:** every api route needs a Firebase ID token (`Authorization: Bearer …`). Routes opt out with `@Public()`. Read the caller with `@CurrentUser()`, which gives `uid`, `email`, `emailVerified` and `role`. Anything that grants access by email must check `emailVerified`.
 - **Admin routes:** restricted with `@Roles('admin')`. The role comes from the `role` custom claim.
+- **Account emails:** see [Account emails](#account-emails).
 - **Credentials:** the api verifies tokens with a revocation check, so it needs Admin credentials. Locally that means `gcloud auth application-default login`, or running against the emulators with `FIREBASE_AUTH_EMULATOR_HOST` / `FIRESTORE_EMULATOR_HOST` set.
 - **Granting admin:**
 
@@ -225,6 +227,25 @@ npm start
   - **Granting** takes effect when the user's ID token refreshes.
   - **Revoking** also revokes their sessions, so it takes effect at once.
   - **Audit log:** every change is written to `auditLog`.
+
+### Account emails
+
+Verification and password-reset emails come from the app, not from Firebase. Firebase only creates the one-time codes (Admin SDK `generateEmailVerificationLink` / `generatePasswordResetLink`, which send nothing). The api builds its own link to `<APP_URL>/auth/action?mode=…&oobCode=…` and sends it through Resend from your domain. Every email the app sends then looks the same and opens the app's own page. Firebase's hosted page can't be swapped out on newer projects: its template settings, including the custom action URL, refuse updates (`EMAIL_TEMPLATE_UPDATE_NOT_ALLOWED`).
+
+- **Verification:** `POST /api/auth/verification-email` (signed in) emails the caller's own address and returns `{ delivery }`, which is one of:
+  - `sent`
+  - `already_verified`
+  - `daily_limit` (5 a day per account)
+  - `disabled` or `failed`, and the web app then asks Firebase to send its own email instead. `disabled` covers both "no provider" and "the app's allowance is used up".
+- **Password reset:** `POST /api/auth/password-reset-email { email }` (public, 5 a minute per IP) never reveals whether an address has an account:
+  - **Same answer:** an account gets `sent`, whether the email went out, hit a limit or failed, and an unknown address gets `sent` too.
+  - **`disabled`** only for reasons that apply to every address alike: no provider, the app's allowance used up, or Firebase or Firestore failing before the lookup. The web app then uses Firebase's reset email.
+  - **Same timing:** every request takes at least 1.5 s, so a registered address (which costs a Firestore write and a Resend call) doesn't answer measurably slower. Known limit: when Resend is unusually slow, a registered address still answers later. Sending after the response isn't possible, because Cloud Run throttles CPU once a response is sent.
+  - **No allowance for unknown addresses:** they stop before any is used, so guessing addresses can't use up the app's emails. One address gets at most 3 resets a day, so an inbox can't be flooded.
+  - **Never the demo address:** the shared demo address is never emailed.
+- **Allowances:** 90 emails a day for the whole app (under Resend's free 100), and at most 60 each for invites and for account emails, so neither can use up more than 60 (the other always keeps at least 30). When account emails run out, Firebase sends them instead. All counts live in `emailQuota/<day>` (deleted by a TTL). Quota and idempotency keys hold an HMAC (keyed with the Resend key), never an address or a code.
+- **Same Resend settings as invites** (`RESEND_API_KEY`, `EMAIL_FROM`).
+- **Without Resend** (locally, or before a domain is set up), everything works as before through Firebase's own emails. The emulator lists their links (see [Firebase](#firebase)).
 
 ### Links api
 
@@ -293,7 +314,7 @@ Pay with the test card `4242 4242 4242 4242`, using any future expiry date and a
   - The token is `<teamId>.<inviteId>.<256-bit secret>`. Only the secret's SHA-256 is stored, and invites expire after 7 days.
   - **Email (optional):** with `RESEND_API_KEY` and `EMAIL_FROM` set, the invitee also gets the link by email through [Resend](https://resend.com) (free tier: 100 emails a day). Without them, `emailStatus` is `disabled` and the inviter shares `acceptUrl`, which they can always copy. Emails go to any address an inviter types, so:
     - only an inviter with a **verified** email triggers one (`unverified` otherwise)
-    - each user can send 20 a day and the app 90 a day (UTC), counted in Firestore (`emailQuota/<day>`, deleted by a TTL), below Resend's free limit (`daily_limit`)
+    - each user can send 20 a day, and invites get at most 60 of the app's 90 emails a day (UTC; see [Account emails](#account-emails)), counted in Firestore (`emailQuota/<day>`, deleted by a TTL) (`daily_limit`)
     - the team name and inviter are HTML-escaped, the provider gets an idempotency key per invite, and a provider error never fails the invite (`failed`). Logs hold only the HTTP status, never the link, recipient or key.
   - **Setting it up:** add your domain in Resend and its DNS records (SPF, DKIM), create an API key with sending access only, then `scripts/deploy.sh setup` (it asks for the key) and deploy with `EMAIL_FROM="SaaS Starter <invites@your.domain>"`.
 - **Accept:** the invitee opens `<APP_URL>/invite#token=…`, signs in, then calls `POST /api/invites/preview|accept|decline { token }`. The token sits in the URL fragment and in request bodies, never in a query string, so it stays out of server logs and `Referer` headers.

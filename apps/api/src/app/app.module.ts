@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { AccountEmailsModule } from '../account-emails/account-emails.module';
 import { AccountModule } from '../account/account.module';
 import { AdminModule } from '../admin/admin.module';
 import { AuthModule } from '../auth/auth.module';
@@ -23,6 +24,7 @@ import { UsageModule } from '../usage/usage.module';
     TeamsModule,
     AdminModule,
     AccountModule,
+    AccountEmailsModule,
     DemoModule,
   ],
 })
