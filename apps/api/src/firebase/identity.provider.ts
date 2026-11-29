@@ -63,7 +63,18 @@ export abstract class IdentityProvider {
   ): Promise<void>;
   /** Deletes the account; succeeds when it's already gone (idempotent). */
   abstract deleteUser(uid: string): Promise<void>;
+  /**
+   * A one-time code to verify an email or reset a password, for the app to
+   * put in its own link (Firebase sends nothing). Null when no account has
+   * that email.
+   */
+  abstract createEmailActionCode(
+    kind: EmailActionKind,
+    email: string,
+  ): Promise<string | null>;
 }
+
+export type EmailActionKind = 'verifyEmail' | 'resetPassword';
 
 @Injectable()
 export class FirebaseIdentityProvider extends IdentityProvider {
@@ -145,6 +156,34 @@ export class FirebaseIdentityProvider extends IdentityProvider {
       if ((err as { code?: unknown }).code === 'auth/user-not-found') return;
       throw err;
     }
+  }
+
+  async createEmailActionCode(
+    kind: EmailActionKind,
+    email: string,
+  ): Promise<string | null> {
+    let link: string;
+    try {
+      // Looked up first: for an unknown address, generatePasswordResetLink
+      // doesn't say so (with email enumeration protection on, it fails with
+      // a generic auth/internal-error), which can't be told apart from a
+      // real failure.
+      await this.auth.getUserByEmail(email);
+      link =
+        kind === 'verifyEmail'
+          ? await this.auth.generateEmailVerificationLink(email)
+          : await this.auth.generatePasswordResetLink(email);
+    } catch (err) {
+      const code = (err as { code?: unknown }).code;
+      if (code === 'auth/user-not-found' || code === 'auth/email-not-found') {
+        return null;
+      }
+      throw err;
+    }
+    // Only the code: the link itself points at Firebase's hosted page.
+    const oobCode = new URL(link).searchParams.get('oobCode');
+    if (!oobCode) throw new Error('Firebase returned a link without a code');
+    return oobCode;
   }
 }
 

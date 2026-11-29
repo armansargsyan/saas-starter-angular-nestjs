@@ -159,3 +159,70 @@ describe('profile and deletion', () => {
     expect(deleteUser).toHaveBeenCalledWith('u1');
   });
 });
+
+describe('createEmailActionCode', () => {
+  const link = (code: string) =>
+    `https://p.firebaseapp.com/__/auth/action?mode=x&oobCode=${code}&apiKey=k`;
+
+  it('returns just the code of the generated link, per kind', async () => {
+    const generateEmailVerificationLink = vi
+      .fn()
+      .mockResolvedValue(link('verify-code'));
+    const generatePasswordResetLink = vi
+      .fn()
+      .mockResolvedValue(link('reset-code'));
+    const p = provider({
+      getUserByEmail: vi.fn().mockResolvedValue({ uid: 'u1' }),
+      generateEmailVerificationLink,
+      generatePasswordResetLink,
+    });
+
+    expect(await p.createEmailActionCode('verifyEmail', 'a@example.com')).toBe(
+      'verify-code',
+    );
+    expect(
+      await p.createEmailActionCode('resetPassword', 'a@example.com'),
+    ).toBe('reset-code');
+    expect(generateEmailVerificationLink).toHaveBeenCalledWith('a@example.com');
+    expect(generatePasswordResetLink).toHaveBeenCalledWith('a@example.com');
+  });
+
+  it('is null for an unknown address, looked up before any link is made', async () => {
+    const generatePasswordResetLink = vi.fn();
+    const p = provider({
+      getUserByEmail: vi
+        .fn()
+        .mockRejectedValue({ code: 'auth/user-not-found' }),
+      generatePasswordResetLink,
+    });
+
+    expect(
+      await p.createEmailActionCode('resetPassword', 'x@example.com'),
+    ).toBeNull();
+    // Firebase answers an unknown address here with a generic internal
+    // error, which must not be mistaken for "no account" (or vice versa).
+    expect(generatePasswordResetLink).not.toHaveBeenCalled();
+  });
+
+  it('is null when the account disappears in between, and rethrows anything else', async () => {
+    const generatePasswordResetLink = vi
+      .fn()
+      .mockRejectedValueOnce({ code: 'auth/email-not-found' })
+      .mockRejectedValueOnce({ code: 'auth/user-not-found' })
+      .mockRejectedValueOnce(new Error('down'));
+    const p = provider({
+      getUserByEmail: vi.fn().mockResolvedValue({ uid: 'u1' }),
+      generatePasswordResetLink,
+    });
+
+    expect(
+      await p.createEmailActionCode('resetPassword', 'x@example.com'),
+    ).toBeNull();
+    expect(
+      await p.createEmailActionCode('resetPassword', 'x@example.com'),
+    ).toBeNull();
+    await expect(
+      p.createEmailActionCode('resetPassword', 'x@example.com'),
+    ).rejects.toThrow('down');
+  });
+});

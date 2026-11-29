@@ -12,6 +12,7 @@ import {
   can,
   type CreateInviteResponse,
   effectivePlanId,
+  INVITE_EMAILS_PER_USER_PER_DAY,
   INVITE_TTL_DAYS,
   type InviteEmailStatus,
   type InvitePreview,
@@ -30,7 +31,7 @@ import { Clock } from '../common/clock';
 import { AppConfigService } from '../config/app-config.service';
 import { refuseForDemo } from '../demo/demo-guard';
 import { WorkspaceAccessService } from '../workspaces/workspace-access.service';
-import { InviteEmailQuota } from './invite-email.quota';
+import { EmailQuota } from '../email/email-quota';
 import { type InviteEmail, InviteMailer } from './invite.mailer';
 import {
   createInviteToken,
@@ -62,7 +63,7 @@ export class TeamsService {
     private readonly teams: TeamsRepository,
     private readonly access: WorkspaceAccessService,
     private readonly mailer: InviteMailer,
-    private readonly emailQuota: InviteEmailQuota,
+    private readonly emailQuota: EmailQuota,
     private readonly config: AppConfigService,
     private readonly clock: Clock,
   ) {}
@@ -224,7 +225,12 @@ export class TeamsService {
     if (!this.mailer.enabled) return 'disabled';
     if (!user.email || !user.emailVerified) return 'unverified';
     try {
-      const quota = await this.emailQuota.reserve(user.uid, this.clock.now());
+      const quota = await this.emailQuota.reserve(
+        'invite',
+        `invite:${user.uid}`,
+        INVITE_EMAILS_PER_USER_PER_DAY,
+        this.clock.now(),
+      );
       if (quota !== 'ok') return 'daily_limit';
     } catch {
       // The invite exists: the inviter must still get its link.

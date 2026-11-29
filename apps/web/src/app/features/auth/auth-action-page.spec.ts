@@ -6,8 +6,10 @@ import {
   withComponentInputBinding,
 } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
+import { FakeAccountEmails } from '../../../testing/fake-account-emails';
 import { FakeAuth } from '../../../testing/fake-auth';
 import { settle } from '../../../testing/settle';
+import { AccountEmails } from '../../core/account-emails';
 import { AuthService } from '../../core/auth.service';
 import { PendingInvite } from '../../core/pending-invite';
 import { AuthActionPage } from './auth-action-page';
@@ -19,11 +21,13 @@ const authError = (code: string) => Object.assign(new Error(code), { code });
 
 describe('AuthActionPage', () => {
   let auth: FakeAuth;
+  let emails: FakeAccountEmails;
   let harness: RouterTestingHarness;
   let invite: string | null;
 
   beforeEach(async () => {
     auth = new FakeAuth();
+    emails = new FakeAccountEmails();
     invite = null;
     TestBed.configureTestingModule({
       providers: [
@@ -35,6 +39,7 @@ describe('AuthActionPage', () => {
           withComponentInputBinding(),
         ),
         { provide: AuthService, useValue: auth },
+        { provide: AccountEmails, useValue: emails },
         { provide: PendingInvite, useValue: { get: () => invite } },
       ],
     });
@@ -285,7 +290,9 @@ describe('AuthActionPage', () => {
       q('[data-testid="send-reset"]')?.click();
       await settle();
       await harness.fixture.whenStable();
-      expect(auth.sendPasswordReset).toHaveBeenCalledWith('old@example.com');
+      expect(emails.requestPasswordReset).toHaveBeenCalledWith(
+        'old@example.com',
+      );
       expect(text()).toContain('Sent. Check your inbox');
     });
 
@@ -295,7 +302,7 @@ describe('AuthActionPage', () => {
         email: 'old@example.com',
         previousEmail: 'new@example.com',
       });
-      auth.sendPasswordReset.mockRejectedValueOnce(
+      emails.requestPasswordReset.mockRejectedValueOnce(
         authError('auth/network-request-failed'),
       );
       await open('mode=recoverEmail&oobCode=rc');
@@ -314,7 +321,7 @@ describe('AuthActionPage', () => {
       ).toBeNull();
 
       await send();
-      expect(auth.sendPasswordReset).toHaveBeenCalledTimes(2);
+      expect(emails.requestPasswordReset).toHaveBeenCalledTimes(2);
       expect(text()).toContain('Sent. Check your inbox');
     });
 
