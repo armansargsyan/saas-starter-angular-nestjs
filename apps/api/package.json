@@ -9,6 +9,7 @@
     "@nestjs/core": "^11.0.0",
     "@nestjs/platform-express": "^11.0.0",
     "@nestjs/throttler": "^6.8.0",
+    "express": "^5.2.1",
     "firebase-admin": "^14.5.1",
     "geoip-lite": "^2.0.3",
     "isbot": "^5.2.4",
