@@ -81,6 +81,13 @@ describe.skipIf(!host)('FirestoreEmailQuota (emulator)', () => {
     expect((await day().get()).get('total')).toBe(1);
   });
 
+  it('peeks at only the app and category with an empty key', async () => {
+    expect(await quota.peek('account', '', 1, NOW)).toBe('ok');
+
+    await day().set({ total: EMAILS_PER_DAY, keys: {} });
+    expect(await quota.peek('account', '', 1, NOW)).toBe('app_limit');
+  });
+
   it('keeps a key with dots or path characters as one map key', async () => {
     const key = 'reset:a.b~*/[x]';
     await quota.reserve('account', key, LIMIT, NOW);
