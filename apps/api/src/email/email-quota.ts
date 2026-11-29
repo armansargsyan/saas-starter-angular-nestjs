@@ -38,7 +38,8 @@ export abstract class EmailQuota {
   ): Promise<QuotaResult>;
   /**
    * What `reserve` would answer, without taking anything: a cheap check
-   * before costlier work (e.g. asking Firebase for a code).
+   * before costlier work (e.g. asking Firebase for a code). An empty `key`
+   * checks only the app's and the category's allowance.
    */
   abstract peek(
     category: EmailCategory,
@@ -99,8 +100,9 @@ export class FirestoreEmailQuota extends EmailQuota {
       const counts: Counts = {
         total: numberOr0(snap.get('total')),
         category: numberOr0(snap.get(new FieldPath('categories', category))),
-        // A FieldPath, not `keys.${key}`: a key can hold any characters.
-        key: numberOr0(snap.get(new FieldPath('keys', key))),
+        // A FieldPath, not `keys.${key}`: a key can hold any characters
+        // (but not be empty: FieldPath refuses that).
+        key: key ? numberOr0(snap.get(new FieldPath('keys', key))) : 0,
       };
       const result = check(counts, category, keyLimit);
       if (result !== 'ok') return result;
@@ -129,7 +131,9 @@ export class FirestoreEmailQuota extends EmailQuota {
       {
         total: numberOr0(snap.get('total')),
         category: numberOr0(snap.get(new FieldPath('categories', category))),
-        key: numberOr0(snap.get(new FieldPath('keys', key))),
+        // No key: only the app's and the category's counts matter (and
+        // FieldPath refuses an empty segment).
+        key: key ? numberOr0(snap.get(new FieldPath('keys', key))) : 0,
       },
       category,
       keyLimit,
