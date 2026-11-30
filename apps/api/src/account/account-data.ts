@@ -130,7 +130,9 @@ export async function lockOwnedTeam(
  * Locks the personal workspace (`deletingAt`) for a reset, in a transaction,
  * creating a minimal doc when there's none yet: a checkout started now sees
  * the lock and is refused, even before the user's first checkout (as
- * AccountRepository.lockPersonalWorkspace does). The reset deletes the doc
+ * AccountRepository.lockPersonalWorkspace does). The doc only carries the
+ * fields a checkout and a reset read, not all of newPersonalWorkspace's
+ * (this file imports nothing but firebase-admin): the reset deletes it
  * afterwards.
  */
 export async function lockPersonalWorkspaceForReset(
@@ -311,9 +313,10 @@ export const RESET_REFUSED_UID = 'demo-user';
  * The demo's accounts (demo-seed.ts: the demo user and its teammate): an
  * --all-users reset leaves them to `nx seed-demo api`.
  */
+export const RESET_DEMO_TEAMMATE_UID = 'demo-teammate';
 export const DEMO_ACCOUNT_UIDS: readonly string[] = [
   RESET_REFUSED_UID,
-  'demo-teammate',
+  RESET_DEMO_TEAMMATE_UID,
 ];
 
 /** Firebase Auth, as the reset needs it. */
@@ -380,7 +383,7 @@ export interface UserResetPlan {
 }
 
 /** The demo's team (demo-seed.ts DEMO_TEAM_ID): a reset never edits it. */
-const DEMO_TEAM_ID = 'demo-team';
+export const RESET_DEMO_TEAM_ID = 'demo-team';
 
 /** A workspace as a reset preview shows it (links, plan, Stripe). */
 async function describeWorkspace(
@@ -391,7 +394,9 @@ async function describeWorkspace(
   fallbackName: string,
 ): Promise<ResetWorkspace> {
   const snap = await workspace(db, id).get();
-  const customerId = await stripeCustomerId(db, id);
+  const rawCustomerId = snap.get('stripeCustomerId');
+  const customerId =
+    typeof rawCustomerId === 'string' && rawCustomerId ? rawCustomerId : null;
   const plan = snap.get('plan.id');
   return {
     id,
@@ -460,7 +465,7 @@ export async function planUserResetByUid(
   emailHint: string | null = null,
 ): Promise<UserResetPlan | null> {
   // A personal workspace's id is its uid: never one of the demo's either.
-  if (DEMO_ACCOUNT_UIDS.includes(uid) || uid === DEMO_TEAM_ID) {
+  if (DEMO_ACCOUNT_UIDS.includes(uid) || uid === RESET_DEMO_TEAM_ID) {
     throw new Error('That is the shared demo account: use `nx seed-demo api`');
   }
   const authUser = await auth.getUser(uid);
@@ -499,7 +504,7 @@ export async function planUserResetByUid(
         memberCount: m.memberCount,
         reason,
       });
-    if (m.teamId === DEMO_TEAM_ID) {
+    if (m.teamId === RESET_DEMO_TEAM_ID) {
       // Only the demo's accounts belong there: leave it to the seed.
       block('demo_team');
     } else if (!m.teamExists) {
@@ -760,7 +765,7 @@ export async function planAllUsersReset(
     uids.add(doc.id);
   }
   for (const uid of DEMO_ACCOUNT_UIDS) uids.delete(uid);
-  uids.delete(DEMO_TEAM_ID);
+  uids.delete(RESET_DEMO_TEAM_ID);
 
   const plans: UserResetPlan[] = [];
   for (const uid of [...uids].sort()) {
@@ -843,7 +848,11 @@ export async function executeAllUsersReset(
       done++;
     }
     if (next.length === remaining.length) {
-      throw new Error(`No progress resetting: ${next.join(', ')}`);
+      throw new Error(
+        `No progress resetting: ${next.join(', ')}. Their teams gained a ` +
+          'member who is not being reset (the members being reset have ' +
+          'already left them): reset or remove that member, then run again.',
+      );
     }
     remaining = next;
   }

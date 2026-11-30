@@ -20,6 +20,8 @@ import { LoginPage } from './login-page';
 import { ResetPasswordPage } from './reset-password-page';
 import { SignupPage } from './signup-page';
 import { VerifyEmailPage } from './verify-email-page';
+import { OWNER_CONTACT_INFO } from '../../core/contact/owner-contact';
+import { CONTACT_FIXTURE } from '../../../testing/owner-contact-fixture';
 
 /** Stands in for the real dashboard (its data loading is tested elsewhere). */
 @Component({ template: 'dashboard' })
@@ -38,6 +40,7 @@ describe('auth pages', () => {
     billing = { startCheckout: vi.fn().mockResolvedValue({ ok: true }) };
     TestBed.configureTestingModule({
       providers: [
+        { provide: OWNER_CONTACT_INFO, useValue: CONTACT_FIXTURE },
         provideRouter(
           [
             { path: 'login', component: LoginPage },
@@ -88,6 +91,13 @@ describe('auth pages', () => {
   };
 
   describe('login', () => {
+    it("shows the author's contact links under the card", async () => {
+      await harness.navigateByUrl('/login');
+      expect(q('[data-testid="owner-contact"]')?.textContent).toContain(
+        'Built by Sam Example',
+      );
+    });
+
     it('offers the demo only when the api has it on', async () => {
       await harness.navigateByUrl('/login');
       expect(q('[data-testid="demo"]')).toBeNull();

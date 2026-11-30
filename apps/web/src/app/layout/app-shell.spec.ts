@@ -13,6 +13,8 @@ import { AuthService } from '../core/auth.service';
 import { WorkspaceService } from '../core/workspace.service';
 import { AppShell } from './app-shell';
 import { accessibleText } from '../../testing/accessible-text';
+import { OWNER_CONTACT_INFO } from '../core/contact/owner-contact';
+import { CONTACT_FIXTURE } from '../../testing/owner-contact-fixture';
 
 describe('AppShell', () => {
   let auth: FakeAuth;
@@ -23,6 +25,7 @@ describe('AppShell', () => {
     TestBed.configureTestingModule({
       imports: [AppShell],
       providers: [
+        { provide: OWNER_CONTACT_INFO, useValue: CONTACT_FIXTURE },
         provideRouter([{ path: '**', children: [] }]),
         provideHttpClient(),
         provideHttpClientTesting(),
@@ -76,6 +79,19 @@ describe('AppShell', () => {
         ?.getAttribute('aria-label'),
     ).toBeNull();
     expect(el.querySelector('main#main')).not.toBeNull();
+  });
+
+  it('has an About-this-demo popover with the author contact links', async () => {
+    const { el } = await render();
+    const toggle = el.querySelector('[data-testid="about-toggle"]');
+    const panel = el.querySelector('[data-testid="about-demo"]');
+    expect(toggle?.getAttribute('popovertarget')).toBe('about-demo');
+    expect(toggle?.getAttribute('aria-label')).toBe('About this demo');
+    expect(panel?.id).toBe('about-demo');
+    expect(panel?.hasAttribute('popover')).toBe(true);
+    expect(
+      panel?.querySelector('[data-testid="owner-contact"]'),
+    ).not.toBeNull();
   });
 
   it('shows Admin only to admins', async () => {

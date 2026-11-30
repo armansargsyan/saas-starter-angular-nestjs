@@ -35,7 +35,8 @@ describe('DemoButton', () => {
     const fixture = TestBed.createComponent(DemoButton);
     await fixture.whenStable();
     const el = fixture.nativeElement as HTMLElement;
-    const button = el.querySelector<HTMLButtonElement>('[data-testid="demo"]')!;
+    const button = el.querySelector<HTMLButtonElement>('[data-testid="demo"]');
+    if (!button) throw new Error('no demo button');
     return { fixture, el, button };
   }
 

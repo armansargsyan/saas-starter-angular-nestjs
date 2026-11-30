@@ -23,11 +23,14 @@ import {
   lockPersonalWorkspaceForReset,
   planAllUsersReset,
   planUserReset,
+  RESET_DEMO_TEAM_ID,
+  RESET_DEMO_TEAMMATE_UID,
   RESET_REFUSED_UID,
   type ResetAllAuth,
   type ResetAuth,
   type ResetStripe,
 } from './account-data';
+import { DEMO_TEAM_ID, DEMO_TEAMMATE_UID } from '../demo/demo-seed';
 
 const host = process.env['FIRESTORE_EMULATOR_HOST'];
 const PROJECT = 'demo-links-test';
@@ -299,6 +302,9 @@ describe.skipIf(!host)('demo-user reset (emulator)', () => {
     ).toBeNull();
 
     expect(RESET_REFUSED_UID).toBe(DEMO_UID);
+    // Copies of demo-seed.ts's ids (account-data.ts can't import it): pinned.
+    expect(RESET_DEMO_TEAMMATE_UID).toBe(DEMO_TEAMMATE_UID);
+    expect(RESET_DEMO_TEAM_ID).toBe(DEMO_TEAM_ID);
     authUsers.set('demo@example.com', DEMO_UID);
     await expect(
       planUserReset(db, auth, stripe, 'demo@example.com'),

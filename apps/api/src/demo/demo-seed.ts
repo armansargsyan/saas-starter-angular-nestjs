@@ -25,7 +25,7 @@ export const DEMO_UID = 'demo-user';
 export const DEMO_EMAIL = 'demo@example.com';
 export const DEMO_DISPLAY_NAME = 'Demo User';
 export const DEMO_TEAM_ID = 'demo-team';
-const TEAMMATE_UID = 'demo-teammate';
+export const DEMO_TEAMMATE_UID = 'demo-teammate';
 const DEMO_WORKSPACES = [DEMO_UID, DEMO_TEAM_ID];
 
 const DAY_MS = 86_400_000;
@@ -38,7 +38,7 @@ const RAW_CLICKS_PER_LINK = 40;
 const PEOPLE = [
   { uid: DEMO_UID, email: DEMO_EMAIL, displayName: DEMO_DISPLAY_NAME },
   {
-    uid: TEAMMATE_UID,
+    uid: DEMO_TEAMMATE_UID,
     email: 'teammate@example.com',
     displayName: 'Sam Rivera',
   },
@@ -332,7 +332,8 @@ async function leaveOtherTeams(
 async function resetTeamMembership(db: Firestore): Promise<void> {
   const team = db.collection('workspaces').doc(DEMO_TEAM_ID);
   for (const doc of (await team.collection('members').get()).docs) {
-    if (doc.id !== DEMO_UID && doc.id !== TEAMMATE_UID) await doc.ref.delete();
+    if (doc.id !== DEMO_UID && doc.id !== DEMO_TEAMMATE_UID)
+      await doc.ref.delete();
   }
   await db.recursiveDelete(team.collection('invites'));
 }
@@ -595,8 +596,8 @@ async function seedWorkspaces(db: Firestore, now: Date): Promise<void> {
     email: DEMO_EMAIL,
     joinedAt: ago(100),
   });
-  batch.set(members.doc(TEAMMATE_UID), {
-    uid: TEAMMATE_UID,
+  batch.set(members.doc(DEMO_TEAMMATE_UID), {
+    uid: DEMO_TEAMMATE_UID,
     role: 'member',
     email: PEOPLE[1].email,
     joinedAt: ago(64),
