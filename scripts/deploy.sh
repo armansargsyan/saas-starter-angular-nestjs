@@ -126,8 +126,8 @@ FIRESTORE_LOCATION="$(read_firebase_json firestore.location)" || die "no firesto
 # The Stripe API version the api pins; the webhook endpoint must send events
 # in the same shape (e.g. invoice.parent.subscription_details).
 STRIPE_API_VERSION="$(sed -n "s/^export const STRIPE_API_VERSION = '\([^']*\)'.*/\1/p" \
-  apps/api/src/billing/stripe.client.ts)"
-[[ -n "$STRIPE_API_VERSION" ]] || die "STRIPE_API_VERSION not found in apps/api/src/billing/stripe.client.ts"
+  apps/api/src/billing/stripe-api-version.ts)"
+[[ -n "$STRIPE_API_VERSION" ]] || die "STRIPE_API_VERSION not found in apps/api/src/billing/stripe-api-version.ts"
 
 APP_URL="${APP_URL:-https://${PROJECT_ID}.web.app}"
 APP_URL="${APP_URL%/}"
@@ -193,7 +193,7 @@ print_webhook_steps() {
 
 Stripe webhook (test mode only)
   Endpoint:    $WEBHOOK_URL
-  API version: $STRIPE_API_VERSION (pinned in apps/api/src/billing/stripe.client.ts)
+  API version: $STRIPE_API_VERSION (pinned in apps/api/src/billing/stripe-api-version.ts)
   Events:      ${WEBHOOK_EVENTS[*]}
 
   With the Stripe CLI (test mode is its default; never pass --live):

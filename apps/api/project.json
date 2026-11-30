@@ -63,6 +63,10 @@
       "cache": true,
       "inputs": [
         "{projectRoot}/scripts/**/*",
+        "{projectRoot}/src/demo/demo-seed.ts",
+        "{projectRoot}/src/account/account-data.ts",
+        "{projectRoot}/src/account/stripe-reset.ts",
+        "{projectRoot}/src/billing/stripe-api-version.ts",
         "{projectRoot}/tsconfig*.json",
         "{workspaceRoot}/tsconfig.base.json"
       ],
