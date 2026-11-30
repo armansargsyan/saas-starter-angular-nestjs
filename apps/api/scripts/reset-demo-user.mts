@@ -10,6 +10,12 @@
  *   … --skip-stripe   leave Stripe alone (e.g. customers already deleted
  *                     in the Dashboard): only the app's data goes
  *
+ *   npm run reset:demo-user -- --all-users [--clear-history] [--dry-run]
+ *     every account except the demo's (demo-seed.ts), in an order that lets
+ *     teams shared between them go too (members leave, then owners reset).
+ *     --clear-history also empties stripeEvents, auditLog and emailQuota and
+ *     frees the deleted links' codes: a test project, clean as new.
+ *
  * Safety:
  * - Only the project in ALLOWED_PROJECT, or the emulators (a `demo-*`
  *   project with both emulator hosts set).
@@ -29,10 +35,15 @@ import { getFirestore } from 'firebase-admin/firestore';
 import { createInterface } from 'node:readline/promises';
 import Stripe from 'stripe';
 import {
+  type AllUsersResetPlan,
+  clearHistory,
+  executeAllUsersReset,
   executeUserReset,
+  planAllUsersReset,
   planUserReset,
-  type ResetAuth,
+  type ResetAllAuth,
   type ResetStripe,
+  type ResetWorkspace,
   type UserResetPlan,
 } from '../src/account/account-data.ts';
 import { createStripeReset } from '../src/account/stripe-reset.ts';
@@ -44,21 +55,32 @@ const ALLOWED_PROJECT = 'saas-starter-demo-as';
 const args = process.argv.slice(2);
 const dryRun = args.includes('--dry-run');
 const skipStripe = args.includes('--skip-stripe');
+const allUsers = args.includes('--all-users');
+const wipeHistory = args.includes('--clear-history');
+const OPTIONS = [
+  '--dry-run',
+  '--skip-stripe',
+  '--all-users',
+  '--clear-history',
+];
 const positional = args.filter((a) => !a.startsWith('--'));
-// Exactly one: a second address would otherwise be silently ignored.
-const email = positional.length === 1 ? positional[0] : undefined;
-const unknown = args.filter(
-  (a) => a.startsWith('--') && a !== '--dry-run' && a !== '--skip-stripe',
-);
+// One email, or --all-users with none: never a silently ignored address.
+const email = !allUsers && positional.length === 1 ? positional[0] : undefined;
+const unknown = args.filter((a) => a.startsWith('--') && !OPTIONS.includes(a));
+const badArgs =
+  unknown.length ||
+  (allUsers ? positional.length > 0 : !email) ||
+  (wipeHistory && !allUsers);
 
 function fail(message: string): never {
   console.error(`✘ ${message}`);
   process.exit(1);
 }
 
-if (!email || unknown.length) {
+if (badArgs) {
   fail(
-    'Usage: npm run reset:demo-user -- <email> [--dry-run] [--skip-stripe]' +
+    'Usage: npm run reset:demo-user -- <email> [--dry-run] [--skip-stripe]\n' +
+      '       npm run reset:demo-user -- --all-users [--clear-history] [--dry-run] [--skip-stripe]' +
       (unknown.length ? `\n  unknown option: ${unknown.join(' ')}` : ''),
   );
 }
@@ -102,7 +124,17 @@ const stripe: ResetStripe | null =
 initializeApp({ projectId });
 const db = getFirestore();
 const firebaseAuth = getAuth();
-const auth: ResetAuth = {
+const auth: ResetAllAuth = {
+  async listUids() {
+    const uids: string[] = [];
+    let pageToken: string | undefined;
+    do {
+      const page = await firebaseAuth.listUsers(1000, pageToken);
+      for (const u of page.users) uids.push(u.uid);
+      pageToken = page.pageToken;
+    } while (pageToken);
+    return uids;
+  },
   async findByEmail(address) {
     try {
       const user = await firebaseAuth.getUserByEmail(address);
@@ -116,13 +148,16 @@ const auth: ResetAuth = {
       throw err;
     }
   },
-  async exists(uid) {
+  async getUser(uid) {
     try {
-      await firebaseAuth.getUser(uid);
-      return true;
+      const user = await firebaseAuth.getUser(uid);
+      return {
+        email: user.email ?? null,
+        providers: user.providerData.map((p) => p.providerId),
+      };
     } catch (err) {
       if ((err as { code?: unknown }).code === 'auth/user-not-found')
-        return false;
+        return null;
       throw err;
     }
   },
@@ -147,98 +182,203 @@ console.log(
           : 'no key'
   }${dryRun ? ' · dry run' : ''}\n`,
 );
-let plan: UserResetPlan | null;
-try {
-  plan = await planUserReset(db, auth, stripe, email);
-} catch (err) {
-  fail((err as Error).message);
-}
-if (!plan) {
+if (allUsers) await runAllUsers();
+else await runOne(email ?? '');
+
+async function runOne(address: string): Promise<void> {
+  let plan: UserResetPlan | null;
+  try {
+    plan = await planUserReset(db, auth, stripe, address);
+  } catch (err) {
+    fail((err as Error).message);
+  }
+  if (!plan) {
+    console.log(
+      `Nothing belongs to ${address.trim().toLowerCase()}: already fresh.`,
+    );
+    return;
+  }
+  printPlan(plan);
+  if (plan.blockedTeams.length) {
+    fail(
+      'This user has teams the reset must not touch (✘ above). Remove the other ' +
+        'members first, or fix the team by hand.',
+    );
+  }
+  checkStripe([plan]);
+  if (!(await confirm(`everything above for ${plan.email}`))) return;
+  try {
+    await executeUserReset(db, auth, stripe, plan, (m) =>
+      console.log(`✔ ${m}`),
+    );
+  } catch (err) {
+    failMidway(err);
+  }
   console.log(
-    `Nothing belongs to ${email.trim().toLowerCase()}: already fresh.`,
+    `\nDone: ${plan.email} can sign up again as a new user on the Free plan.`,
   );
-  process.exit(0);
 }
-printPlan(plan);
 
-if (plan.blockedTeams.length) {
-  fail(
-    'This user has teams the reset must not touch (✘ above). Remove the other ' +
-      'members first, or fix the team by hand.',
+async function runAllUsers(): Promise<void> {
+  let all: AllUsersResetPlan;
+  try {
+    all = await planAllUsersReset(db, auth, stripe);
+  } catch (err) {
+    fail((err as Error).message);
+  }
+  const handled = new Set(
+    all.teams.filter((t) => t.resolvable).map((t) => t.teamId),
+  );
+  console.log(
+    `Resetting ${all.plans.length} accounts (the demo's own accounts are kept):\n`,
+  );
+  for (const plan of all.plans) {
+    printPlan(plan, handled);
+    console.log('');
+  }
+  for (const t of all.teams) {
+    console.log(
+      t.resolvable
+        ? `  ↳ team "${t.name}" (${t.ownerEmail}): every member is being reset, so they leave first and the team goes too:\n      ${t.workspace ? describeWorkspace(t.workspace) : ''}`
+        : `  ✘ team "${t.name}" (${t.ownerEmail}): ${blockedReason(t.reason)}`,
+    );
+  }
+  if (wipeHistory) {
+    console.log(
+      "\nThen clear the history: stripeEvents, auditLog, emailQuota, and the deleted links' codes (made reusable).",
+    );
+  }
+  if (all.teams.some((t) => !t.resolvable)) {
+    fail('Some teams can’t be reset (✘ above): fix them by hand first.');
+  }
+  if (!all.plans.length && !wipeHistory) {
+    console.log('No accounts to reset: already fresh.');
+    return;
+  }
+  checkStripe(
+    all.plans,
+    all.teams.map((t) => t.workspace),
+  );
+  const what = [
+    all.plans.length ? `all ${all.plans.length} accounts above` : '',
+    wipeHistory ? 'the history' : '',
+  ]
+    .filter(Boolean)
+    .join(' and ');
+  if (!(await confirm(what))) return;
+  let done = 0;
+  try {
+    done = await executeAllUsersReset(
+      db,
+      auth,
+      stripe,
+      all,
+      (m) => console.log(m.startsWith('—') ? `\n${m}` : `✔ ${m}`),
+      { releaseCodes: wipeHistory },
+    );
+    if (wipeHistory) {
+      const cleared = await clearHistory(db);
+      console.log(
+        `\n✔ Cleared history: ${Object.entries(cleared)
+          .map(([name, n]) => `${name} (${n})`)
+          .join(', ')}`,
+      );
+    }
+  } catch (err) {
+    failMidway(err);
+  }
+  console.log(
+    `\nDone: ${done} account${done === 1 ? '' : 's'} reset. They can sign up again as new users on the Free plan.`,
   );
 }
-const needsStripe = plan.workspaces.some(
-  (w) => w.customer && !w.customer.stripe,
-);
-if (needsStripe && !skipStripe && !emulated) {
-  fail(
-    'There are Stripe customers to clean up, but no STRIPE_SECRET_KEY. Set it ' +
-      '(see the README), or pass --skip-stripe if you removed them in the Dashboard.',
-  );
+
+function blockedReason(
+  reason: UserResetPlan['blockedTeams'][number]['reason'],
+) {
+  return reason === 'has_members'
+    ? 'has members who are not being reset (or its member count is off)'
+    : reason === 'demo_team'
+      ? "is the demo's team: leave it to `nx seed-demo api`"
+      : 'its owner and member list disagree';
 }
-if (dryRun) {
-  console.log('\nDry run: nothing was deleted.');
-  process.exit(0);
+
+function checkStripe(
+  plans: UserResetPlan[],
+  extra: (ResetWorkspace | null)[] = [],
+): void {
+  const needsStripe = [
+    ...plans.flatMap((p) => p.workspaces),
+    ...extra.filter((w): w is ResetWorkspace => w !== null),
+  ].some((w) => w.customer && !w.customer.stripe);
+  if (needsStripe && !skipStripe && !emulated) {
+    fail(
+      'There are Stripe customers to clean up, but no STRIPE_SECRET_KEY. Set it ' +
+        '(see the README), or pass --skip-stripe if you removed them in the Dashboard.',
+    );
+  }
 }
-if (!process.stdin.isTTY)
-  fail('Needs a terminal to confirm (or use --dry-run).');
-const rl = createInterface({ input: process.stdin, output: process.stdout });
-let answer = '';
-try {
-  answer = await rl.question(
-    `\nDelete all of this for ${plan.email}? This can't be undone. [y/N] `,
-  );
-} catch {
-  // Input closed before an answer (Ctrl+D): that's a no.
-} finally {
-  rl.close();
-}
-if (!/^y(es)?$/i.test(answer.trim())) {
+
+async function confirm(what: string): Promise<boolean> {
+  if (dryRun) {
+    console.log('\nDry run: nothing was deleted.');
+    return false;
+  }
+  if (!process.stdin.isTTY) {
+    fail('Needs a terminal to confirm (or use --dry-run).');
+  }
+  const rl = createInterface({ input: process.stdin, output: process.stdout });
+  let answer = '';
+  try {
+    answer = await rl.question(
+      `\nDelete ${what}? This can't be undone. [y/N] `,
+    );
+  } catch {
+    // Input closed before an answer (Ctrl+D): that's a no.
+  } finally {
+    rl.close();
+  }
+  if (/^y(es)?$/i.test(answer.trim())) return true;
   console.log('Cancelled: nothing was deleted.');
-  process.exit(0);
+  return false;
 }
 
-// ── Reset ─────────────────────────────────────────────────────
-try {
-  await executeUserReset(db, auth, stripe, plan, (m) => console.log(`✔ ${m}`));
-} catch (err) {
+function failMidway(err: unknown): never {
   fail(
     `${(err as Error).message}\nNothing is left half-broken for the app: run the same command again to finish.`,
   );
 }
-console.log(
-  `\nDone: ${plan.email} can sign up again as a new user on the Free plan.`,
-);
 
-function printPlan(p: UserResetPlan): void {
+function printPlan(p: UserResetPlan, handled = new Set<string>()): void {
   console.log(`User ${p.email} (uid ${p.uid})`);
   console.log(
     `  Firebase Auth user: ${p.authUser ? `yes (${p.authUser.providers.join(', ') || 'no providers'})` : 'already gone'}`,
   );
   console.log(`  Profile (users/${p.uid}): ${p.profile ? 'yes' : 'none'}`);
   console.log('Workspaces to delete (with their links and click data):');
-  for (const w of p.workspaces) {
-    const customer = !w.customer
-      ? 'no Stripe customer'
-      : !w.customer.stripe
-        ? `Stripe customer ${w.customer.id} (not checked${skipStripe ? ', skipped' : ''})`
-        : w.customer.stripe.exists
-          ? `Stripe customer ${w.customer.id}: delete; cancel now: ${
-              w.customer.stripe.liveSubscriptions.join(', ') ||
-              'no live subscriptions'
-            }`
-          : `Stripe customer ${w.customer.id} already deleted`;
-    console.log(
-      `  - ${w.kind} "${w.name}"${w.exists ? '' : ' (doc already gone)'}: ${w.links} links, plan ${w.plan ?? 'free'}, ${customer}`,
-    );
-  }
+  for (const w of p.workspaces) console.log(`  - ${describeWorkspace(w)}`);
   for (const t of p.joinedTeams)
     console.log(`  - leave team "${t.name}" (${t.teamId})`);
   for (const t of p.blockedTeams) {
+    // Listed once, with the ↳ explanation, when --all-users resolves it.
+    if (handled.has(t.teamId)) continue;
     console.log(
       t.reason === 'has_members'
         ? `  ✘ owns team "${t.name}" with ${t.memberCount} members`
-        : `  ✘ team "${t.name}" (${t.teamId}): its owner and member list disagree`,
+        : `  ✘ team "${t.name}" (${t.teamId}): ${blockedReason(t.reason)}`,
     );
   }
+}
+
+function describeWorkspace(w: ResetWorkspace): string {
+  const customer = !w.customer
+    ? 'no Stripe customer'
+    : !w.customer.stripe
+      ? `Stripe customer ${w.customer.id} (not checked${skipStripe ? ', skipped' : ''})`
+      : w.customer.stripe.exists
+        ? `Stripe customer ${w.customer.id}: delete; cancel now: ${
+            w.customer.stripe.liveSubscriptions.join(', ') ||
+            'no live subscriptions'
+          }`
+        : `Stripe customer ${w.customer.id} already deleted`;
+  return `${w.kind} "${w.name}"${w.exists ? '' : ' (doc already gone)'}: ${w.links} links, plan ${w.plan ?? 'free'}, ${customer}`;
 }

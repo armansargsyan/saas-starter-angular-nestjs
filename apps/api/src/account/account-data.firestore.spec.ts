@@ -17,10 +17,14 @@ import { deleteApp, initializeApp, type App } from 'firebase-admin/app';
 import { type Firestore, getFirestore } from 'firebase-admin/firestore';
 import { DEMO_UID } from '@saas-starter/shared';
 import {
+  clearHistory,
+  executeAllUsersReset,
   executeUserReset,
   lockPersonalWorkspaceForReset,
+  planAllUsersReset,
   planUserReset,
   RESET_REFUSED_UID,
+  type ResetAllAuth,
   type ResetAuth,
   type ResetStripe,
 } from './account-data';
@@ -33,8 +37,9 @@ describe.skipIf(!host)('demo-user reset (emulator)', () => {
   let db: Firestore;
   let authUsers: Map<string, string>;
   let auth: {
+    listUids: Mock<ResetAllAuth['listUids']>;
     findByEmail: Mock<ResetAuth['findByEmail']>;
-    exists: Mock<ResetAuth['exists']>;
+    getUser: Mock<ResetAuth['getUser']>;
     deleteUser: Mock<ResetAuth['deleteUser']>;
   };
   let stripe: {
@@ -130,13 +135,17 @@ describe.skipIf(!host)('demo-user reset (emulator)', () => {
       ['bob@example.com', 'bob'],
     ]);
     auth = {
+      listUids: vi.fn<ResetAllAuth['listUids']>(async () => [
+        ...authUsers.values(),
+      ]),
       findByEmail: vi.fn<ResetAuth['findByEmail']>(async (email) => {
         const uid = authUsers.get(email);
         return uid ? { uid, providers: ['password'] } : null;
       }),
-      exists: vi.fn<ResetAuth['exists']>(async (uid) =>
-        [...authUsers.values()].includes(uid),
-      ),
+      getUser: vi.fn<ResetAuth['getUser']>(async (uid) => {
+        const entry = [...authUsers].find(([, id]) => id === uid);
+        return entry ? { email: entry[0], providers: ['password'] } : null;
+      }),
       deleteUser: vi.fn<ResetAuth['deleteUser']>(async (uid) => {
         for (const [email, id] of authUsers) {
           if (id === uid) authUsers.delete(email);
@@ -425,6 +434,245 @@ describe.skipIf(!host)('demo-user reset (emulator)', () => {
       ).rejects.toThrow(/teams changed/);
       expect(stripe.deleteCustomer).not.toHaveBeenCalled();
       expect(await exists('workspaces/ann')).toBe(true);
+    });
+  });
+
+  describe('--all-users', () => {
+    beforeEach(async () => {
+      // The demo's own accounts, which must survive.
+      authUsers.set('demo@example.com', 'demo-user');
+      authUsers.set('teammate@example.com', 'demo-teammate');
+      await db.doc('users/demo-user').set({ email: 'demo@example.com' });
+      await db.doc('workspaces/demo-user').set({ type: 'personal' });
+      await db.doc('links/demo-1').set({ workspaceId: 'demo-user' });
+      await db.doc('stripeEvents/evt_1').set({ type: 'x' });
+      await db.doc('auditLog/a1').set({ action: 'user.ban' });
+      await db.doc('emailQuota/2026-11-30').set({ total: 1 });
+    });
+
+    it('plans everyone but the demo, resolving a team shared between them', async () => {
+      const all = await planAllUsersReset(db, auth, stripe);
+
+      expect(all.plans.map((p) => p.email)).toEqual([
+        'ann@example.com',
+        'bob@example.com',
+      ]);
+      // bob's team has ann in it, and ann is being reset too.
+      expect(all.teams).toEqual([
+        {
+          teamId: 'bob-team',
+          name: 'Bob Co',
+          ownerEmail: 'bob@example.com',
+          reason: 'has_members',
+          resolvable: true,
+          memberUids: ['ann'],
+          workspace: expect.objectContaining({ id: 'bob-team', kind: 'team' }),
+        },
+      ]);
+    });
+
+    it('describes a shared team like any other workspace (links, plan, Stripe)', async () => {
+      await db.doc('workspaces/bob-team').update({
+        stripeCustomerId: 'cus_ann',
+        plan: { id: 'team', status: 'active' },
+      });
+      await db.doc('links/bobteam-1').set({ workspaceId: 'bob-team' });
+
+      const all = await planAllUsersReset(db, auth, stripe);
+
+      expect(all.teams[0].workspace).toEqual({
+        id: 'bob-team',
+        kind: 'team',
+        name: 'Bob Co',
+        exists: true,
+        links: 1,
+        plan: 'team',
+        customer: {
+          id: 'cus_ann',
+          stripe: { exists: true, liveSubscriptions: ['sub_ann'] },
+        },
+      });
+    });
+
+    it('resets two accounts that are members of each other’s teams', async () => {
+      // ann owns ann-team with bob in it; bob owns bob-team with ann in it.
+      await db.doc('workspaces/ann-team/members/bob').set({
+        uid: 'bob',
+        role: 'member',
+      });
+      await db.doc('workspaces/ann-team').update({ memberCount: 2 });
+
+      const all = await planAllUsersReset(db, auth, stripe);
+      expect(all.teams.every((t) => t.resolvable)).toBe(true);
+      await executeAllUsersReset(db, auth, stripe, all, () => undefined);
+
+      for (const path of [
+        'workspaces/ann-team',
+        'workspaces/bob-team',
+        'users/ann',
+        'users/bob',
+      ]) {
+        expect(await exists(path), path).toBe(false);
+      }
+    });
+
+    it('refuses a team with a member who is not being reset', async () => {
+      await db.doc('workspaces/bob-team/members/demo-teammate').set({
+        uid: 'demo-teammate',
+        role: 'member',
+      });
+
+      const all = await planAllUsersReset(db, auth, stripe);
+
+      expect(all.teams[0].resolvable).toBe(false);
+      await expect(
+        executeAllUsersReset(db, auth, stripe, all, () => undefined),
+      ).rejects.toThrow(/not being reset/);
+      expect(auth.deleteUser).not.toHaveBeenCalled();
+    });
+
+    it('resets everyone (members before owners), frees their codes and clears the history', async () => {
+      const all = await planAllUsersReset(db, auth, stripe);
+      await executeAllUsersReset(db, auth, stripe, all, () => undefined, {
+        releaseCodes: true,
+      });
+      const cleared = await clearHistory(db);
+
+      expect(auth.deleteUser).toHaveBeenCalledWith('ann');
+      expect(auth.deleteUser).toHaveBeenCalledWith('bob');
+      for (const path of [
+        'users/ann',
+        'users/bob',
+        'workspaces/ann',
+        'workspaces/bob',
+        'workspaces/ann-team',
+        'workspaces/bob-team',
+        'links/ann-1',
+        'links/bob-1',
+        'links/annteam-1',
+        'subscriptions/sub_ann',
+        // Freed: the codes can be used again.
+        'retiredCodes/ann-1',
+        'retiredCodes/bob-1',
+      ]) {
+        expect(await exists(path), path).toBe(false);
+      }
+      // The demo is untouched.
+      expect(await exists('users/demo-user')).toBe(true);
+      expect(await exists('workspaces/demo-user')).toBe(true);
+      expect(await exists('links/demo-1')).toBe(true);
+      expect(auth.deleteUser).not.toHaveBeenCalledWith('demo-user');
+      expect(auth.deleteUser).not.toHaveBeenCalledWith('demo-teammate');
+      // History, including this reset's own audit entries.
+      expect(cleared['stripeEvents']).toBe(1);
+      expect(await count('stripeEvents')).toBe(0);
+      expect(await count('auditLog')).toBe(0);
+      expect(await count('emailQuota')).toBe(0);
+    });
+
+    it('keeps codes retired without releaseCodes (the single-user default)', async () => {
+      const all = await planAllUsersReset(db, auth, stripe);
+      await executeAllUsersReset(db, auth, stripe, all, () => undefined);
+
+      expect(await exists('retiredCodes/ann-1')).toBe(true);
+    });
+
+    it('finds profiles by account id: no Auth user, an outdated or no email', async () => {
+      // A profile the seed left behind for a deleted squatter on the
+      // demo address, and one with no email at all: both reset, neither
+      // mistaken for the demo account.
+      await db.doc('users/squatter').set({ email: 'demo@example.com' });
+      await db.doc('workspaces/squatter').set({ type: 'personal' });
+      await db.doc('users/no-email').set({ email: null });
+
+      const all = await planAllUsersReset(db, auth, stripe);
+
+      expect(all.plans.map((p) => p.uid).sort()).toEqual([
+        'ann',
+        'bob',
+        'no-email',
+        'squatter',
+      ]);
+      expect(all.plans.find((p) => p.uid === 'no-email')?.email).toBe(
+        '(no email, no-email)',
+      );
+      await executeAllUsersReset(db, auth, stripe, all, () => undefined);
+      expect(await exists('users/squatter')).toBe(false);
+      expect(await exists('workspaces/squatter')).toBe(false);
+      expect(await exists('users/no-email')).toBe(false);
+      expect(await exists('users/demo-user')).toBe(true);
+    });
+
+    it('does not count on a team whose member count is off', async () => {
+      // 3 recorded, 2 member docs (both being reset): after ann leaves,
+      // the owner would still be blocked, so say so up front.
+      await db.doc('workspaces/bob-team').update({ memberCount: 3 });
+
+      const all = await planAllUsersReset(db, auth, stripe);
+
+      expect(all.teams).toEqual([
+        expect.objectContaining({ teamId: 'bob-team', resolvable: false }),
+      ]);
+      await expect(
+        executeAllUsersReset(db, auth, stripe, all, () => undefined),
+      ).rejects.toThrow(/not being reset/);
+      expect(auth.deleteUser).not.toHaveBeenCalled();
+    });
+
+    it('never edits the demo team, and keeps its retired codes', async () => {
+      await db.doc('workspaces/demo-team').set({
+        type: 'team',
+        ownerUid: 'demo-user',
+        memberCount: 2,
+      });
+      await db.doc('workspaces/demo-team/members/demo-user').set({
+        uid: 'demo-user',
+        role: 'owner',
+      });
+      await db.doc('workspaces/demo-team/members/ann').set({
+        uid: 'ann',
+        role: 'member',
+      });
+      await db.doc('retiredCodes/visitor-1').set({ workspaceId: 'demo-user' });
+
+      const all = await planAllUsersReset(db, auth, stripe);
+
+      expect(all.teams).toContainEqual(
+        expect.objectContaining({
+          teamId: 'demo-team',
+          reason: 'demo_team',
+          resolvable: false,
+        }),
+      );
+      await db.doc('workspaces/demo-team/members/ann').delete();
+      await db.doc('workspaces/demo-team').update({ memberCount: 1 });
+      await executeAllUsersReset(
+        db,
+        auth,
+        stripe,
+        await planAllUsersReset(db, auth, stripe),
+        () => undefined,
+        { releaseCodes: true },
+      );
+      await clearHistory(db);
+      expect(await exists('workspaces/demo-team')).toBe(true);
+      expect(await exists('workspaces/demo-team/members/demo-user')).toBe(true);
+      expect(await exists('retiredCodes/visitor-1')).toBe(true);
+    });
+
+    it('frees codes the workspace retired earlier through the api', async () => {
+      await db.doc('retiredCodes/ann-old').set({ workspaceId: 'ann' });
+
+      await executeAllUsersReset(
+        db,
+        auth,
+        stripe,
+        await planAllUsersReset(db, auth, stripe),
+        () => undefined,
+        { releaseCodes: true },
+      );
+
+      expect(await exists('retiredCodes/ann-old')).toBe(false);
     });
   });
 });

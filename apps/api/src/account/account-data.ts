@@ -307,6 +307,14 @@ export function memberCountOf(value: unknown): number {
 
 /** The shared demo account (libs/shared DEMO_UID): never reset this way. */
 export const RESET_REFUSED_UID = 'demo-user';
+/**
+ * The demo's accounts (demo-seed.ts: the demo user and its teammate): an
+ * --all-users reset leaves them to `nx seed-demo api`.
+ */
+export const DEMO_ACCOUNT_UIDS: readonly string[] = [
+  RESET_REFUSED_UID,
+  'demo-teammate',
+];
 
 /** Firebase Auth, as the reset needs it. */
 export interface ResetAuth {
@@ -314,8 +322,10 @@ export interface ResetAuth {
   findByEmail(
     email: string,
   ): Promise<{ uid: string; providers: string[] } | null>;
-  /** Whether an Auth user with this uid exists (whatever its email). */
-  exists(uid: string): Promise<boolean>;
+  /** The Auth user with this uid (whatever its email); null when none. */
+  getUser(
+    uid: string,
+  ): Promise<{ email: string | null; providers: string[] } | null>;
   /** Succeeds when the user is already gone. */
   deleteUser(uid: string): Promise<void>;
 }
@@ -365,8 +375,39 @@ export interface UserResetPlan {
     teamId: string;
     name: string;
     memberCount: number;
-    reason: 'has_members' | 'owner_mismatch';
+    reason: 'has_members' | 'owner_mismatch' | 'demo_team';
   }[];
+}
+
+/** The demo's team (demo-seed.ts DEMO_TEAM_ID): a reset never edits it. */
+const DEMO_TEAM_ID = 'demo-team';
+
+/** A workspace as a reset preview shows it (links, plan, Stripe). */
+async function describeWorkspace(
+  db: Firestore,
+  stripe: ResetStripe | null,
+  id: string,
+  kind: 'personal' | 'team',
+  fallbackName: string,
+): Promise<ResetWorkspace> {
+  const snap = await workspace(db, id).get();
+  const customerId = await stripeCustomerId(db, id);
+  const plan = snap.get('plan.id');
+  return {
+    id,
+    kind,
+    name:
+      typeof snap.get('name') === 'string' ? snap.get('name') : fallbackName,
+    exists: snap.exists,
+    links: await countLinks(db, id),
+    plan: typeof plan === 'string' ? plan : null,
+    customer: customerId
+      ? {
+          id: customerId,
+          stripe: stripe ? await stripe.describeCustomer(customerId) : null,
+        }
+      : null,
+  };
 }
 
 /**
@@ -396,42 +437,54 @@ export async function planUserReset(
     uid = profiles.docs[0]?.id ?? null;
     // `users.email` is only a copy: an account that changed its address
     // still matches here, but Auth says the address isn't theirs any more.
-    if (uid && (await auth.exists(uid))) {
+    if (uid && (await auth.getUser(uid))) {
       throw new Error(
         `users/${uid} still says ${email}, but that account now signs in with another address: fix by hand`,
       );
     }
   }
   if (!uid) return null;
-  if (uid === RESET_REFUSED_UID) {
+  return planUserResetByUid(db, auth, stripe, uid, email);
+}
+
+/**
+ * Like `planUserReset`, for one account id: what --all-users plans with,
+ * so profiles with an outdated, missing or reused email are found too.
+ * Null when nothing (Auth user, profile, workspace, membership) is left.
+ */
+export async function planUserResetByUid(
+  db: Firestore,
+  auth: ResetAuth,
+  stripe: ResetStripe | null,
+  uid: string,
+  emailHint: string | null = null,
+): Promise<UserResetPlan | null> {
+  // A personal workspace's id is its uid: never one of the demo's either.
+  if (DEMO_ACCOUNT_UIDS.includes(uid) || uid === DEMO_TEAM_ID) {
     throw new Error('That is the shared demo account: use `nx seed-demo api`');
   }
-
+  const authUser = await auth.getUser(uid);
+  const profile = await db.collection('users').doc(uid).get();
   const memberships = await listMemberships(db, uid);
-  const describe = async (
+  if (
+    !authUser &&
+    !profile.exists &&
+    !memberships.length &&
+    !(await workspace(db, uid).get()).exists
+  ) {
+    return null;
+  }
+  const profileEmail = profile.get('email');
+  const email =
+    authUser?.email ??
+    emailHint ??
+    (typeof profileEmail === 'string' ? profileEmail : `(no email, ${uid})`);
+
+  const describe = (
     id: string,
     kind: 'personal' | 'team',
     fallbackName: string,
-  ): Promise<ResetWorkspace> => {
-    const snap = await workspace(db, id).get();
-    const customerId = await stripeCustomerId(db, id);
-    const plan = snap.get('plan.id');
-    return {
-      id,
-      kind,
-      name:
-        typeof snap.get('name') === 'string' ? snap.get('name') : fallbackName,
-      exists: snap.exists,
-      links: await countLinks(db, id),
-      plan: typeof plan === 'string' ? plan : null,
-      customer: customerId
-        ? {
-            id: customerId,
-            stripe: stripe ? await stripe.describeCustomer(customerId) : null,
-          }
-        : null,
-    };
-  };
+  ) => describeWorkspace(db, stripe, id, kind, fallbackName);
 
   const ownedAlone: MembershipRecord[] = [];
   const joined: MembershipRecord[] = [];
@@ -439,14 +492,17 @@ export async function planUserReset(
   for (const m of memberships) {
     const ownerSaysUs = m.ownerUid === uid;
     const memberDocSaysOwner = m.role === 'owner';
-    const block = (reason: 'has_members' | 'owner_mismatch') =>
+    const block = (reason: 'has_members' | 'owner_mismatch' | 'demo_team') =>
       blocked.push({
         teamId: m.teamId,
         name: m.teamName,
         memberCount: m.memberCount,
         reason,
       });
-    if (!m.teamExists) {
+    if (m.teamId === DEMO_TEAM_ID) {
+      // Only the demo's accounts belong there: leave it to the seed.
+      block('demo_team');
+    } else if (!m.teamExists) {
       // Left over from an interrupted deletion: only the membership remains.
       (memberDocSaysOwner ? ownedAlone : joined).push(m);
     } else if (memberDocSaysOwner !== ownerSaysUs) {
@@ -465,7 +521,7 @@ export async function planUserReset(
     email,
     uid,
     authUser: authUser ? { providers: authUser.providers } : null,
-    profile: (await db.collection('users').doc(uid).get()).exists,
+    profile: profile.exists,
     workspaces: [
       await describe(uid, 'personal', 'Personal'),
       ...(await Promise.all(
@@ -492,6 +548,13 @@ export async function executeUserReset(
   plan: UserResetPlan,
   log: (message: string) => void,
   now: Date = new Date(),
+  options: {
+    /**
+     * Also free the user's link codes (normally they stay retired, so old
+     * short URLs can't be taken over). For wiping test data only.
+     */
+    releaseCodes?: boolean;
+  } = {},
 ): Promise<void> {
   if (plan.blockedTeams.length) {
     throw new Error('The user has teams the reset must not touch');
@@ -554,12 +617,16 @@ export async function executeUserReset(
     await step('teamsDeleted', async () => {
       for (const team of teams) {
         await deleteOwnedTeamDoc(db, team.id, plan.uid);
-        await deleteWorkspaceData(db, team.id);
+        await withReleasedCodes(db, team.id, options.releaseCodes, () =>
+          deleteWorkspaceData(db, team.id),
+        );
         log(`Deleted team "${team.name}" and its links`);
       }
     });
     await step('personalDataDeleted', async () => {
-      await deleteWorkspaceData(db, plan.uid);
+      await withReleasedCodes(db, plan.uid, options.releaseCodes, () =>
+        deleteWorkspaceData(db, plan.uid),
+      );
       log('Deleted the personal workspace and its links');
     });
     await step('teamsLeft', async () => {
@@ -599,4 +666,203 @@ export async function executeUserReset(
     completed,
     finishedAt: FieldValue.serverTimestamp(),
   });
+}
+
+/**
+ * Runs `remove` (deleting a workspace's links), then frees the codes it
+ * retired when `release` is set: the codes of links that are gone now, even
+ * if `remove` failed partway, plus codes the workspace retired earlier (links
+ * deleted through the api carry its `workspaceId`). Only for wiping test
+ * data: normally codes stay retired so shared URLs can't be taken over.
+ */
+async function withReleasedCodes(
+  db: Firestore,
+  workspaceId: string,
+  release: boolean | undefined,
+  remove: () => Promise<void>,
+): Promise<void> {
+  if (!release) return remove();
+  const links = await db
+    .collection('links')
+    .where('workspaceId', '==', workspaceId)
+    .select()
+    .get();
+  let failure: unknown = null;
+  try {
+    await remove();
+  } catch (err) {
+    failure = err;
+  }
+  try {
+    const gone = (
+      await Promise.all(
+        links.docs.map(async (d) => ((await d.ref.get()).exists ? null : d.id)),
+      )
+    ).filter((code): code is string => code !== null);
+    const earlier = await db
+      .collection('retiredCodes')
+      .where('workspaceId', '==', workspaceId)
+      .get();
+    const writer = db.bulkWriter();
+    for (const code of gone) {
+      void writer.delete(db.collection('retiredCodes').doc(code));
+    }
+    for (const doc of earlier.docs) void writer.delete(doc.ref);
+    await writer.close();
+  } catch (err) {
+    // The deletion's own error (if any) is the one worth reporting.
+    if (!failure) throw err;
+  }
+  if (failure) throw failure;
+}
+
+// ── Resetting every user (--all-users) ─────────────────────────────────
+
+/** Firebase Auth for an --all-users reset: also lists everyone. */
+export interface ResetAllAuth extends ResetAuth {
+  /** Every Auth user's id. */
+  listUids(): Promise<string[]>;
+}
+
+export interface AllUsersResetPlan {
+  plans: UserResetPlan[];
+  /**
+   * Teams some planned user can't reset alone: fine when every other member
+   * is being reset too and its member count is right (they leave first);
+   * otherwise the reset won't run.
+   */
+  teams: {
+    teamId: string;
+    name: string;
+    ownerEmail: string;
+    reason: 'has_members' | 'owner_mismatch' | 'demo_team';
+    resolvable: boolean;
+    /** For a resolvable team: what goes with it (links, plan, Stripe). */
+    workspace: ResetWorkspace | null;
+    /** Its members other than the owner (they leave it first). */
+    memberUids: string[];
+  }[];
+}
+
+/**
+ * Plans resetting every account except the demo's (DEMO_ACCOUNT_UIDS), by
+ * account id: every Auth user and every profile (including ones whose Auth
+ * user is gone or whose email is out of date).
+ */
+export async function planAllUsersReset(
+  db: Firestore,
+  auth: ResetAllAuth,
+  stripe: ResetStripe | null,
+): Promise<AllUsersResetPlan> {
+  const uids = new Set<string>();
+  for (const uid of await auth.listUids()) uids.add(uid);
+  for (const doc of (await db.collection('users').select().get()).docs) {
+    uids.add(doc.id);
+  }
+  for (const uid of DEMO_ACCOUNT_UIDS) uids.delete(uid);
+  uids.delete(DEMO_TEAM_ID);
+
+  const plans: UserResetPlan[] = [];
+  for (const uid of [...uids].sort()) {
+    const plan = await planUserResetByUid(db, auth, stripe, uid);
+    if (plan) plans.push(plan);
+  }
+  plans.sort((a, b) => a.email.localeCompare(b.email));
+  const resetting = new Set(plans.map((p) => p.uid));
+  const teams: AllUsersResetPlan['teams'] = [];
+  for (const plan of plans) {
+    for (const team of plan.blockedTeams) {
+      const members = await workspace(db, team.teamId)
+        .collection('members')
+        .get();
+      // The owner's own check counts on memberCount: it must match the
+      // member docs, or the owner stays blocked after the others leave.
+      const resolvable =
+        team.reason === 'has_members' &&
+        team.memberCount === members.size &&
+        members.docs.every((m) => resetting.has(m.id));
+      teams.push({
+        teamId: team.teamId,
+        name: team.name,
+        ownerEmail: plan.email,
+        reason: team.reason,
+        resolvable,
+        workspace: resolvable
+          ? await describeWorkspace(db, stripe, team.teamId, 'team', team.name)
+          : null,
+        memberUids: members.docs
+          .map((m) => m.id)
+          .filter((id) => id !== plan.uid),
+      });
+    }
+  }
+  return { plans, teams };
+}
+
+/**
+ * Resets everyone in an --all-users plan. Each user is planned again just
+ * before their reset, so team members leave before their owner, whose team
+ * is then theirs alone. Stops when a round makes no progress. Returns how
+ * many accounts were reset.
+ */
+export async function executeAllUsersReset(
+  db: Firestore,
+  auth: ResetAllAuth,
+  stripe: ResetStripe | null,
+  all: AllUsersResetPlan,
+  log: (message: string) => void,
+  options: { releaseCodes?: boolean } = {},
+): Promise<number> {
+  if (all.teams.some((t) => !t.resolvable)) {
+    throw new Error('Some teams have members who are not being reset');
+  }
+  // Members leave the shared teams first: every one of them is being reset,
+  // and a reset only leaves a team as part of its own run, so two accounts
+  // in each other's teams would otherwise wait on each other forever.
+  for (const team of all.teams) {
+    for (const uid of team.memberUids) {
+      await leaveTeam(db, team.teamId, uid);
+    }
+    if (team.memberUids.length) {
+      log(`Members left team "${team.name}"`);
+    }
+  }
+  let done = 0;
+  let remaining = all.plans.map((p) => p.uid);
+  while (remaining.length) {
+    const next: string[] = [];
+    for (const uid of remaining) {
+      const plan = await planUserResetByUid(db, auth, stripe, uid);
+      if (!plan) continue;
+      if (plan.blockedTeams.length) {
+        next.push(uid);
+        continue;
+      }
+      log(`— ${plan.email}`);
+      await executeUserReset(db, auth, stripe, plan, log, new Date(), options);
+      done++;
+    }
+    if (next.length === remaining.length) {
+      throw new Error(`No progress resetting: ${next.join(', ')}`);
+    }
+    remaining = next;
+  }
+  return done;
+}
+
+/**
+ * Clears what accounts leave behind outside their own data: Stripe event
+ * markers (`stripeEvents`, the webhook's duplicate check), the audit log
+ * and the daily email counters. Only for wiping a test project.
+ */
+export async function clearHistory(
+  db: Firestore,
+): Promise<Record<string, number>> {
+  const cleared: Record<string, number> = {};
+  for (const name of ['stripeEvents', 'auditLog', 'emailQuota']) {
+    const ref = db.collection(name);
+    cleared[name] = (await ref.count().get()).data().count;
+    await db.recursiveDelete(ref);
+  }
+  return cleared;
 }

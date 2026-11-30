@@ -406,8 +406,13 @@ npm run reset:demo-user -- you@example.com             # same list, then asks y/
   - it refuses a user who owns a team with other members, since that would take the team from them too. It also refuses a team whose owner and member list disagree
   - before changing anything, it locks the user's workspaces as account deletion does (creating the personal one if needed), so nobody can join a team or start a checkout mid-reset. It also checks team ownership, team memberships and Stripe again at that point, so a change made while the prompt was open isn't missed. If memberships changed, it stops and asks you to run it again
   - from other users' teams it only removes this user's membership, and revokes the invites they sent
+- **Every account at once:** `npm run reset:demo-user -- --all-users [--clear-history]` resets every account except the demo's own (`demo@example.com` and its teammate). Teams shared between those accounts go too: their members leave first, then the owners reset.
+  - `--clear-history` also empties `stripeEvents`, `auditLog` (this run's entries included) and `emailQuota`, and frees the deleted links' codes, leaving a test project as clean as new.
+  - Accounts are found by account id, not email: Auth users, plus any profile left without an Auth user or with an outdated or missing email.
+  - Membership in the demo's team, a team with a member who isn't being reset, or a team whose member count doesn't match its members stops the run before anything is deleted.
+  - `--clear-history` also resets today's email counters, while Resend's own daily count doesn't reset. Only on a day that already sent close to 90 emails could that go past Resend's free 100.
 - **`--skip-stripe`** leaves Stripe alone, for when you've already deleted the customers in the Dashboard. Without a Stripe key, the script stops if the user still has a Stripe customer, unless you pass it.
-- **What stays:**
+- **What stays** (unless `--all-users --clear-history`, which frees the codes and clears the counters):
   - **link codes** the user had stay retired, as with any account deletion, so old short URLs can't be taken over. Pick new codes in the recording
   - **invites other teams sent to that address** stay valid, so the new account can still accept them (they belong to those teams)
   - **the address's daily password-reset email allowance** stays as it was
