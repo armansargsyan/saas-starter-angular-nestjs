@@ -18,6 +18,7 @@ import { HlmAlertImports } from '@spartan-ng/helm/alert';
 import { HlmButtonImports } from '@spartan-ng/helm/button';
 import { HlmCardImports } from '@spartan-ng/helm/card';
 import { AuthService } from '../../core/auth.service';
+import { OwnerContactLinks } from '../../core/contact/owner-contact-links';
 import { DemoService } from '../../core/demo.service';
 import { ACCOUNT_DELETED_STATE } from '../../core/navigation-state';
 import { SiteHeader } from '../../layout/site-header';
@@ -60,6 +61,7 @@ const FEATURES = [
 @Component({
   selector: 'app-landing-page',
   imports: [
+    OwnerContactLinks,
     RouterLink,
     NgIcon,
     HlmAlertImports,

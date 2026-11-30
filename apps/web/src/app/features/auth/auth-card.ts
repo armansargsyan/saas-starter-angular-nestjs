@@ -1,11 +1,12 @@
 import { ChangeDetectionStrategy, Component, input } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { HlmCardImports } from '@spartan-ng/helm/card';
+import { OwnerContactLinks } from '../../core/contact/owner-contact-links';
 
 /** Centered card layout shared by the sign-in pages. */
 @Component({
   selector: 'app-auth-card',
-  imports: [RouterLink, HlmCardImports],
+  imports: [RouterLink, HlmCardImports, OwnerContactLinks],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <main
@@ -39,6 +40,9 @@ import { HlmCardImports } from '@spartan-ng/helm/card';
       <div class="text-muted-foreground mt-6 text-center text-sm">
         <ng-content select="[authFooter]" />
       </div>
+      <app-owner-contact-links
+        class="mt-10 w-full max-w-sm border-t pt-4 text-center [&_ul]:justify-center"
+      />
     </main>
   `,
 })

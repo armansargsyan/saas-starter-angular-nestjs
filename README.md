@@ -380,6 +380,47 @@ npx nx seed-demo api -- --unban      # also lift an admin's ban on the demo user
 - **Sign-in:** set `DEMO_ENABLED=true` on the api. `GET /api/auth/demo` says whether it's on; `POST /api/auth/demo` (public, 10 a minute per IP) returns a custom token for the demo user, only if that user exists, isn't banned and isn't an admin.
 - **What a demo session can't do** (`403 demo_account`), since everyone shares it: change or delete the account, pay or open the billing portal, create teams, invite people or join a team, or point links anywhere but `example.com`, `example.org` and `example.net` (redirects check this too). Each demo workspace holds at most 50 links, and rate limits count each visitor's IP separately. It is never admin, and the api only accepts it through the demo custom token, so a password or Google account someone attaches to it through Firebase is useless.
 
+### Resetting a user for demo recordings
+
+`npm run reset:demo-user -- <email>` turns one account back into a brand-new one, so you can record sign-up, checkout and teams from scratch:
+
+- **Stripe:** cancels its subscriptions immediately and deletes its Stripe customers (test mode only)
+- **Firestore:** deletes its links with click data, the teams it owns alone, its team memberships and profile
+- **Auth:** deletes the Firebase Auth user
+
+It runs through `npm run`, not an Nx target, on purpose: Nx's task runner takes over the terminal, and the y/N prompt needs it.
+
+Sign up again with the same email to start over on Free. Sign out of the app first: an open, signed-in tab could otherwise recreate the profile mid-reset. The script deletes it once more at the end anyway.
+
+```sh
+# Against the deployed project: real credentials, no emulators, the Stripe test key from Secret Manager
+export FIREBASE_AUTH_EMULATOR_HOST= FIRESTORE_EMULATOR_HOST= \
+  FIREBASE_PROJECT_ID=saas-starter-demo-as GOOGLE_CLOUD_QUOTA_PROJECT=saas-starter-demo-as
+export STRIPE_SECRET_KEY="$(gcloud secrets versions access latest --secret=stripe-secret-key --project=saas-starter-demo-as)"
+npm run reset:demo-user -- you@example.com --dry-run   # shows what it would delete
+npm run reset:demo-user -- you@example.com             # same list, then asks y/N
+```
+
+- **Safety:**
+  - it runs only against `saas-starter-demo-as` (`ALLOWED_PROJECT` in the script; in a fork, change it to your own test project), or against the emulators with a `demo-*` project. With the emulators, Stripe is never called, even if `.env` holds a real test key
+  - it refuses any Stripe key that isn't `sk_test_…`
+  - it never touches the shared demo account
+  - it refuses a user who owns a team with other members, since that would take the team from them too. It also refuses a team whose owner and member list disagree
+  - before changing anything, it locks the user's workspaces as account deletion does (creating the personal one if needed), so nobody can join a team or start a checkout mid-reset. It also checks team ownership, team memberships and Stripe again at that point, so a change made while the prompt was open isn't missed. If memberships changed, it stops and asks you to run it again
+  - from other users' teams it only removes this user's membership, and revokes the invites they sent
+- **Every account at once:** `npm run reset:demo-user -- --all-users [--clear-history]` resets every account except the demo's own (`demo@example.com` and its teammate). Teams shared between those accounts go too: their members leave first, then the owners reset.
+  - `--clear-history` also empties `stripeEvents`, `auditLog` (this run's entries included) and `emailQuota`, and frees the deleted links' codes, leaving a test project as clean as new. It frees only the codes of links deleted in that run: if a run stops after deleting some links, those codes stay retired after a rerun (delete their `retiredCodes/{code}` docs by hand if you need them back).
+  - Accounts are found by account id, not email: Auth users, plus any profile left without an Auth user or with an outdated or missing email.
+  - Membership in the demo's team, a team with a member who isn't being reset, or a team whose member count doesn't match its members stops the run before anything is deleted.
+  - `--clear-history` also resets today's email counters, while Resend's own daily count doesn't reset. Only on a day that already sent close to 90 emails could that go past Resend's free 100.
+- **`--skip-stripe`** leaves Stripe alone, for when you've already deleted the customers in the Dashboard. Without a Stripe key, the script stops if the user still has a Stripe customer, unless you pass it.
+- **What stays** (unless `--all-users --clear-history`, which frees the codes and clears the counters):
+  - **link codes** the user had stay retired, as with any account deletion, so old short URLs can't be taken over. Pick new codes in the recording
+  - **invites other teams sent to that address** stay valid, so the new account can still accept them (they belong to those teams)
+  - **the address's daily password-reset email allowance** stays as it was
+- **Audit log:** every run writes an `account.delete` entry (`actorUid: 'cli'`, `meta.via: 'reset-demo-user'`), marked `applied`, or `failed` with the steps that finished.
+- **The code:** it's `apps/api/scripts/reset-demo-user.mts`, using the same deletion steps as account deletion in the api (`apps/api/src/account/account-data.ts`). If it stops halfway, run it again: every step is idempotent.
+
 ## Deploy
 
 The web app goes to **Firebase Hosting** and the api to **Cloud Run**. Hosting serves the Angular build and rewrites `/api/**` and `/r/**` to the Cloud Run service, so the app, the api and short links share one origin (no CORS). `scripts/deploy.sh` does all of it. Every step is idempotent, and `--dry-run` prints the commands without running them.
@@ -447,7 +488,7 @@ To build and run the image locally: `npx nx docker-build api`, then `docker run 
 
 ### Stripe webhook (test mode)
 
-The endpoint is `https://<project-id>.web.app/api/billing/webhook`, so it can be registered before the first deploy. `scripts/deploy.sh webhook` prints the exact command, filling in the API version from `STRIPE_API_VERSION` in `apps/api/src/billing/stripe.client.ts`:
+The endpoint is `https://<project-id>.web.app/api/billing/webhook`, so it can be registered before the first deploy. `scripts/deploy.sh webhook` prints the exact command, filling in the API version from `STRIPE_API_VERSION` in `apps/api/src/billing/stripe-api-version.ts`:
 
 ```sh
 stripe webhook_endpoints create -d "url=https://<project-id>.web.app/api/billing/webhook" \
@@ -544,6 +585,12 @@ stripe webhook_endpoints delete we_…        # the endpoint id from `stripe web
 ```
 
 Or delete the whole project with `gcloud projects delete <project-id>`, which also removes every resource, service account and role binding above.
+
+## Author
+
+**Arman Sargsyan**, Full-Stack & AI Engineer
+
+[LinkedIn](https://www.linkedin.com/in/arman-sargsyan-a12a17153/) · [GitHub](https://github.com/armansargsyan) · [Email](mailto:armansargsyan9991@gmail.com)
 
 ## License
 

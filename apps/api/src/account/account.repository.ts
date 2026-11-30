@@ -1,13 +1,12 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { TEAM_ROLES, type TeamRole } from '@saas-starter/shared';
-import {
-  type DocumentReference,
-  FieldValue,
-  type Firestore,
-  Timestamp,
-} from 'firebase-admin/firestore';
+import { type Firestore, Timestamp } from 'firebase-admin/firestore';
 import { FIRESTORE } from '../firebase/firebase.tokens';
 import { newPersonalWorkspace } from '../workspaces/workspace-docs';
+import * as data from './account-data';
+import { TeamHasMembersError, TeamNotOwnedError } from './account-data';
+
+export { TeamHasMembersError, TeamNotOwnedError };
 
 /** A team the user is in, as account deletion needs it. */
 export interface Membership {
@@ -17,23 +16,6 @@ export interface Membership {
   teamExists: boolean;
   teamName: string;
   memberCount: number;
-}
-
-/** The team has (or gained) other members: it can't go with the account. */
-export class TeamHasMembersError extends Error {
-  constructor(readonly teamId: string) {
-    super(`Team ${teamId} has other members`);
-  }
-}
-
-/** The member doc says "owner", but the team doc names someone else. */
-export class TeamNotOwnedError extends Error {
-  constructor(
-    readonly teamId: string,
-    uid: string,
-  ) {
-    super(`Team ${teamId} is not owned by ${uid}, despite its member doc`);
-  }
 }
 
 /**
@@ -91,7 +73,6 @@ export abstract class AccountRepository {
   abstract deleteProfile(uid: string): Promise<void>;
 }
 
-const PAGE = 200;
 const NOT_FOUND = 5;
 
 @Injectable()
@@ -105,44 +86,18 @@ export class FirestoreAccountRepository extends AccountRepository {
   }
 
   async listMemberships(uid: string): Promise<Membership[]> {
-    // Collection-group query on members.uid (index in firestore.indexes.json).
-    const snap = await this.db
-      .collectionGroup('members')
-      .where('uid', '==', uid)
-      .get();
-    const pairs = snap.docs.flatMap((doc) => {
-      const teamRef = doc.ref.parent.parent;
-      return teamRef ? [{ teamRef, role: toRole(doc.get('role')) }] : [];
-    });
-    if (pairs.length === 0) return [];
-    const teams = await this.db.getAll(...pairs.map((pair) => pair.teamRef));
-    return teams.map((team, i) => ({
-      teamId: team.id,
-      role: pairs[i].role,
-      teamExists: team.exists,
-      teamName:
-        typeof team.get('name') === 'string' ? team.get('name') : 'Team',
-      memberCount: memberCountOf(team.get('memberCount')),
+    const memberships = await data.listMemberships(this.db, uid);
+    return memberships.map((m) => ({
+      teamId: m.teamId,
+      role: toRole(m.role),
+      teamExists: m.teamExists,
+      teamName: m.teamName,
+      memberCount: m.memberCount,
     }));
   }
 
-  async lockOwnedTeam(
-    teamId: string,
-    ownerUid: string,
-    now: Date,
-  ): Promise<void> {
-    const ref = this.workspace(teamId);
-    await this.db.runTransaction(async (tx) => {
-      const snap = await tx.get(ref);
-      if (!snap.exists) return;
-      assertSoleOwner(
-        teamId,
-        ownerUid,
-        snap.get('ownerUid'),
-        snap.get('memberCount'),
-      );
-      tx.update(ref, { deletingAt: Timestamp.fromDate(now) });
-    });
+  lockOwnedTeam(teamId: string, ownerUid: string, now: Date): Promise<void> {
+    return data.lockOwnedTeam(this.db, teamId, ownerUid, now);
   }
 
   async lockPersonalWorkspace(uid: string, now: Date): Promise<void> {
@@ -155,109 +110,20 @@ export class FirestoreAccountRepository extends AccountRepository {
     });
   }
 
-  async stripeCustomerId(workspaceId: string): Promise<string | null> {
-    const value = (await this.workspace(workspaceId).get()).get(
-      'stripeCustomerId',
-    );
-    return typeof value === 'string' && value ? value : null;
+  stripeCustomerId(workspaceId: string): Promise<string | null> {
+    return data.stripeCustomerId(this.db, workspaceId);
   }
 
-  async deleteOwnedTeamDoc(teamId: string, ownerUid: string): Promise<void> {
-    const ref = this.workspace(teamId);
-    await this.db.runTransaction(async (tx) => {
-      const snap = await tx.get(ref);
-      if (!snap.exists) return;
-      assertSoleOwner(
-        teamId,
-        ownerUid,
-        snap.get('ownerUid'),
-        snap.get('memberCount'),
-      );
-      tx.delete(ref);
-    });
+  deleteOwnedTeamDoc(teamId: string, ownerUid: string): Promise<void> {
+    return data.deleteOwnedTeamDoc(this.db, teamId, ownerUid);
   }
 
-  async deleteWorkspaceData(workspaceId: string): Promise<void> {
-    const links = this.db
-      .collection('links')
-      .where('workspaceId', '==', workspaceId)
-      .limit(PAGE);
-    for (;;) {
-      const page = await links.get();
-      if (page.empty) break;
-      const refs = page.docs.map((doc) => doc.ref);
-      // Retire first: whatever fails next, the codes can't be reissued.
-      // No workspace id on these: nothing ties them to the deleted account.
-      const retire = this.db.batch();
-      for (const ref of refs) {
-        retire.set(this.db.collection('retiredCodes').doc(ref.id), {
-          retiredAt: FieldValue.serverTimestamp(),
-        });
-      }
-      await retire.commit();
-      // Analytics while the link still exists (a failure here leaves the
-      // link, so a retry finds it again), then the link: from then on a
-      // click can't write (recordClick updates the link doc in the same
-      // batch), and a last sweep removes what a click wrote meanwhile.
-      await this.deleteAnalytics(refs);
-      const remove = this.db.batch();
-      for (const ref of refs) remove.delete(ref);
-      await remove.commit();
-      await this.deleteAnalytics(refs);
-    }
-
-    // The doc and its subcollections (members, invites), before the
-    // mirrors: once it's gone, webhooks from our own cancellations find no
-    // workspace and write no mirror (BillingRepository.endSubscription).
-    await this.db.recursiveDelete(this.workspace(workspaceId));
-
-    // Mirrors feed admin revenue stats; a deleted workspace's would linger.
-    const mirrors = await this.db
-      .collection('subscriptions')
-      .where('workspaceId', '==', workspaceId)
-      .get();
-    if (!mirrors.empty) {
-      const writer = this.db.bulkWriter();
-      for (const doc of mirrors.docs) void writer.delete(doc.ref);
-      await writer.close();
-    }
+  deleteWorkspaceData(workspaceId: string): Promise<void> {
+    return data.deleteWorkspaceData(this.db, workspaceId);
   }
 
-  private async deleteAnalytics(links: DocumentReference[]): Promise<void> {
-    const writer = this.db.bulkWriter();
-    await Promise.all(
-      links.flatMap((ref) => [
-        this.db.recursiveDelete(ref.collection('daily'), writer),
-        this.db.recursiveDelete(ref.collection('clicks'), writer),
-      ]),
-    );
-    await writer.close();
-  }
-
-  async leaveTeam(teamId: string, uid: string): Promise<void> {
-    const team = this.workspace(teamId);
-    const member = team.collection('members').doc(uid);
-    const sentInvites = team
-      .collection('invites')
-      .where('invitedBy', '==', uid);
-    await this.db.runTransaction(async (tx) => {
-      const [memberSnap, teamSnap, invites] = await Promise.all([
-        tx.get(member),
-        tx.get(team),
-        tx.get(sentInvites),
-      ]);
-      // Links they sent stop working with them.
-      for (const invite of invites.docs) {
-        if (invite.get('status') === 'pending') {
-          tx.update(invite.ref, { status: 'revoked' });
-        }
-      }
-      if (!memberSnap.exists) return;
-      tx.delete(member);
-      if (teamSnap.exists) {
-        tx.update(team, { memberCount: FieldValue.increment(-1) });
-      }
-    });
+  leaveTeam(teamId: string, uid: string): Promise<void> {
+    return data.leaveTeam(this.db, teamId, uid);
   }
 
   async updateProfile(
@@ -275,23 +141,9 @@ export class FirestoreAccountRepository extends AccountRepository {
     }
   }
 
-  async deleteProfile(uid: string): Promise<void> {
-    await this.db.collection('users').doc(uid).delete();
+  deleteProfile(uid: string): Promise<void> {
+    return data.deleteProfile(this.db, uid);
   }
-}
-
-function assertSoleOwner(
-  teamId: string,
-  uid: string,
-  ownerUid: unknown,
-  memberCount: unknown,
-): void {
-  if (ownerUid !== uid) throw new TeamNotOwnedError(teamId, uid);
-  if (memberCountOf(memberCount) > 1) throw new TeamHasMembersError(teamId);
-}
-
-function memberCountOf(value: unknown): number {
-  return typeof value === 'number' ? value : 1;
 }
 
 function toRole(value: unknown): TeamRole {

@@ -12,6 +12,7 @@
     "format:check": "nx format:check",
     "firebase:web-config": "mkdir -p apps/web/public/__/firebase && firebase apps:sdkconfig WEB --project \"${PROJECT_ID:?set PROJECT_ID to your Firebase project id}\" -o apps/web/public/__/firebase/init.json",
     "emulators": "firebase emulators:start --only auth,firestore",
+    "reset:demo-user": "node --env-file-if-exists=.env apps/api/scripts/reset-demo-user.mts",
     "firebase:web-config:emulator": "node tools/scripts/web-config-emulator.mjs"
   },
   "private": true,

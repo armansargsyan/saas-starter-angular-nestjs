@@ -13,9 +13,13 @@ import {
   RouterLinkActive,
   RouterOutlet,
 } from '@angular/router';
+import { NgIcon, provideIcons } from '@ng-icons/core';
+import { lucideInfo } from '@ng-icons/lucide';
 import { DEMO_UID, IMPERSONATION_MAX_MINUTES } from '@saas-starter/shared';
 import { HlmAlertImports } from '@spartan-ng/helm/alert';
+import { HlmButtonImports } from '@spartan-ng/helm/button';
 import { AuthService } from '../core/auth.service';
+import { OwnerContactLinks } from '../core/contact/owner-contact-links';
 import { ProfileService } from '../core/profile.service';
 import { WorkspaceService } from '../core/workspace.service';
 import { AccountMenu } from './account-menu';
@@ -30,9 +34,13 @@ import { WorkspaceSwitcher } from './workspace-switcher';
     RouterLink,
     RouterLinkActive,
     HlmAlertImports,
+    HlmButtonImports,
+    NgIcon,
+    OwnerContactLinks,
     WorkspaceSwitcher,
     AccountMenu,
   ],
+  providers: [provideIcons({ lucideInfo })],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <a
@@ -77,8 +85,41 @@ import { WorkspaceSwitcher } from './workspace-switcher';
         </nav>
         <div class="ml-auto flex items-center gap-2 text-sm sm:gap-3">
           <app-workspace-switcher class="hidden sm:block" />
+          <button
+            hlmBtn
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            class="text-muted-foreground"
+            popovertarget="about-demo"
+            aria-label="About this demo"
+            title="About this demo"
+            data-testid="about-toggle"
+          >
+            <ng-icon name="lucideInfo" aria-hidden="true" />
+          </button>
           <app-account-menu />
         </div>
+      </div>
+      <!-- Native popover: light dismiss, Escape and focus return for free. -->
+      <div
+        id="about-demo"
+        popover
+        role="dialog"
+        aria-labelledby="about-demo-title"
+        class="bg-popover text-popover-foreground inset-auto top-16 right-4 m-0 w-[min(22rem,calc(100vw-2rem))] rounded-xl border p-4 shadow-lg"
+        data-testid="about-demo"
+      >
+        <h2 id="about-demo-title" class="text-sm font-semibold">
+          About this demo
+        </h2>
+        <p class="text-muted-foreground mt-1.5 text-sm leading-relaxed">
+          SaaS Starter is a portfolio project: auth, teams, Stripe subscriptions
+          and an admin panel around a link shortener. Payments run in Stripe
+          test mode, so pay with card 4242 4242 4242 4242, any future date and
+          any CVC.
+        </p>
+        <app-owner-contact-links class="mt-3 border-t pt-3" />
       </div>
       @if (workspaces.teams().length) {
         <!-- Narrow screens: the switcher gets its own row. -->

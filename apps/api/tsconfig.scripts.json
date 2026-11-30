@@ -6,5 +6,11 @@
     "erasableSyntaxOnly": true,
     "allowImportingTsExtensions": true
   },
-  "include": ["scripts/**/*.mts", "src/demo/demo-seed.ts"]
+  "include": [
+    "scripts/**/*.mts",
+    "src/demo/demo-seed.ts",
+    "src/account/account-data.ts",
+    "src/account/stripe-reset.ts",
+    "src/billing/stripe-api-version.ts"
+  ]
 }

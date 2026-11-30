@@ -55,7 +55,7 @@ const identity = {
 };
 const sender = {
   enabled: true,
-  send: vi.fn(async (_email: OutgoingEmail) => true),
+  send: vi.fn<(email: OutgoingEmail) => Promise<boolean>>(async () => true),
 };
 
 @Global()

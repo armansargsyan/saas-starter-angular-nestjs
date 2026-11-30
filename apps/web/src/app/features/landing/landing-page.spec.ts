@@ -42,7 +42,9 @@ describe('LandingPage', () => {
     expect(el.querySelector('#pricing app-pricing-table')).not.toBeNull();
     expect(el.querySelector('header')).not.toBeNull();
     expect(el.querySelector('main')).not.toBeNull();
-    expect(el.querySelector('footer')).not.toBeNull();
+    expect(
+      el.querySelector('footer [data-testid="owner-contact"]'),
+    ).not.toBeNull();
     // Skip link to a focusable main.
     expect(el.querySelector('a[href="#main"]')?.textContent).toContain(
       'Skip to content',
