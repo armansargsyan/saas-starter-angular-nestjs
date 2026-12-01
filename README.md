@@ -2,6 +2,12 @@
 
 [![CI](https://github.com/armansargsyan/saas-starter-angular-nestjs/actions/workflows/ci.yml/badge.svg)](https://github.com/armansargsyan/saas-starter-angular-nestjs/actions/workflows/ci.yml)
 
+![Free → Pro upgrade: hit the link limit, pay with Stripe, plan upgraded instantly](docs/demo.gif)
+
+[![Demo video](https://img.youtube.com/vi/-3v9RW4kzLg/maxresdefault.jpg)](https://youtu.be/-3v9RW4kzLg)
+
+Live demo: https://saas-starter-demo-as.web.app
+
 A production-style SaaS starter: auth, roles, Stripe subscriptions, teams and an admin panel, all working end to end. Its demo app is a link shortener with click analytics.
 
 **Live demo:** [saas-starter-demo-as.web.app](https://saas-starter-demo-as.web.app). Click "Try the live demo" (one click, no sign-up), or sign up and upgrade with the Stripe test card `4242 4242 4242 4242` (any future expiry, any CVC). Everything runs in Stripe test mode, so no real payments are made. To run it yourself, see [Quick start](#quick-start).
