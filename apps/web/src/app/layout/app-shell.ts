@@ -23,12 +23,14 @@ import { OwnerContactLinks } from '../core/contact/owner-contact-links';
 import { ProfileService } from '../core/profile.service';
 import { WorkspaceService } from '../core/workspace.service';
 import { AccountMenu } from './account-menu';
+import { AppLogo } from './app-logo';
 import { WorkspaceSwitcher } from './workspace-switcher';
 
 /** Layout of the signed-in area: nav, account actions, session banners. */
 @Component({
   selector: 'app-shell',
   imports: [
+    AppLogo,
     DatePipe,
     RouterOutlet,
     RouterLink,
@@ -56,11 +58,7 @@ import { WorkspaceSwitcher } from './workspace-switcher';
           routerLink="/dashboard"
           class="flex items-center gap-2 font-semibold tracking-tight"
         >
-          <span
-            aria-hidden="true"
-            class="bg-primary text-primary-foreground grid size-7 place-items-center rounded-md text-xs font-bold"
-            >S</span
-          >
+          <app-logo />
           <span class="sr-only sm:not-sr-only">SaaS Starter</span>
         </a>
         <nav aria-label="App" class="flex gap-0.5 text-sm sm:gap-1">

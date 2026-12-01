@@ -1,4 +1,15 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
-  <rect x="2" y="2" width="28" height="28" rx="7" fill="#18181b"/>
-  <path d="M11 16h10M16 11v10" stroke="#fff" stroke-width="3" stroke-linecap="round"/>
+  <!-- The app logo (layout/app-logo.ts): same S path, with a rounder corner and
+       a heavier stroke so it holds up at 16px. The PNG/ICO icons are rendered
+       from this file; re-export them if it changes. Light tile on dark tabs. -->
+  <style>
+    .tile { fill: #18181b; }
+    .s { stroke: #fafafa; }
+    @media (prefers-color-scheme: dark) {
+      .tile { fill: #e4e4e7; }
+      .s { stroke: #18181b; }
+    }
+  </style>
+  <rect class="tile" x="2" y="2" width="28" height="28" rx="7"/>
+  <path class="s" d="M20.6 11.2C19.8 9.9 18.1 9 16 9c-2.7 0-4.6 1.4-4.6 3.4 0 4.6 9.4 2.6 9.4 7.2 0 2-2 3.4-4.8 3.4-2.2 0-4-1-4.8-2.4" fill="none" stroke-width="3.25" stroke-linecap="round" stroke-linejoin="round"/>
 </svg>
