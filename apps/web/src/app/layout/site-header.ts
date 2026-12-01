@@ -2,11 +2,12 @@ import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { HlmButtonImports } from '@spartan-ng/helm/button';
 import { AuthService } from '../core/auth.service';
+import { AppLogo } from './app-logo';
 
 /** Public pages' header: brand, section links, and the session-aware actions. */
 @Component({
   selector: 'app-site-header',
-  imports: [RouterLink, HlmButtonImports],
+  imports: [RouterLink, HlmButtonImports, AppLogo],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <header
@@ -19,11 +20,7 @@ import { AuthService } from '../core/auth.service';
           routerLink="/"
           class="flex items-center gap-2 font-semibold tracking-tight"
         >
-          <span
-            aria-hidden="true"
-            class="bg-primary text-primary-foreground grid size-7 place-items-center rounded-md text-xs font-bold"
-            >S</span
-          >
+          <app-logo />
           <span class="sr-only sm:not-sr-only">SaaS Starter</span>
         </a>
         <nav

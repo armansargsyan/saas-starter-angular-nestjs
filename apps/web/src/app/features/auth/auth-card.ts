@@ -2,11 +2,12 @@ import { ChangeDetectionStrategy, Component, input } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { HlmCardImports } from '@spartan-ng/helm/card';
 import { OwnerContactLinks } from '../../core/contact/owner-contact-links';
+import { AppLogo } from '../../layout/app-logo';
 
 /** Centered card layout shared by the sign-in pages. */
 @Component({
   selector: 'app-auth-card',
-  imports: [RouterLink, HlmCardImports, OwnerContactLinks],
+  imports: [RouterLink, HlmCardImports, OwnerContactLinks, AppLogo],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <main
@@ -17,11 +18,7 @@ import { OwnerContactLinks } from '../../core/contact/owner-contact-links';
         routerLink="/"
         class="mb-8 flex items-center gap-2 font-semibold tracking-tight"
       >
-        <span
-          aria-hidden="true"
-          class="bg-primary text-primary-foreground grid size-7 place-items-center rounded-md text-xs font-bold"
-          >S</span
-        >
+        <app-logo />
         SaaS Starter
       </a>
       <section hlmCard class="w-full max-w-sm" aria-labelledby="auth-title">
