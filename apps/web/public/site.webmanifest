@@ -2,8 +2,9 @@
   "name": "SaaS Starter",
   "short_name": "SaaS Starter",
   "description": "Auth, teams, Stripe subscriptions and an admin panel around a link shortener.",
+  "id": "/",
   "start_url": "/",
-  "display": "standalone",
+  "display": "browser",
   "background_color": "#ffffff",
   "theme_color": "#ffffff",
   "icons": [
